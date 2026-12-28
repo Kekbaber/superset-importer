@@ -191,6 +191,121 @@ class CompareServiceTest {
     }
 
     @Test
+    void chartQueryContextIgnoresDatasourceId() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("slice_name", "C");
+        archive.put("viz_type", "table");
+        archive.put("description", null);
+        archive.put("params", Map.of("row_limit", 100));
+        archive.put("query_context",
+                "{\"datasource\":{\"id\":34,\"type\":\"table\"},\"force\":false}");
+
+        JsonNode server = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\","
+                + "\"description\":null,\"params\":\"{\\\"row_limit\\\":100}\","
+                + "\"query_context\":\"{\\\"datasource\\\":{\\\"id\\\":99,\\\"type\\\":\\\"table\\\"},"
+                + "\\\"force\\\":false}\"}");
+        assertFalse(CompareService.chartChanged(archive, server));
+
+        JsonNode changed = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\","
+                + "\"description\":null,\"params\":\"{\\\"row_limit\\\":100}\","
+                + "\"query_context\":\"{\\\"datasource\\\":{\\\"id\\\":99,\\\"type\\\":\\\"table\\\"},"
+                + "\\\"force\\\":true}\"}");
+        assertTrue(CompareService.chartChanged(archive, changed));
+    }
+
+    @Test
+    void datasetComparesColumnsMetricsAndExtra() throws Exception {
+        Map<String, Object> colA = new LinkedHashMap<>();
+        colA.put("column_name", "a");
+        colA.put("expression", null);
+        colA.put("type", "INT");
+        colA.put("is_dttm", false);
+        colA.put("filterable", true);
+        colA.put("groupby", true);
+        colA.put("is_active", true);
+        colA.put("verbose_name", null);
+        colA.put("description", null);
+        colA.put("python_date_format", null);
+        colA.put("advanced_data_type", null);
+        colA.put("extra", null);
+        Map<String, Object> colB = new LinkedHashMap<>(colA);
+        colB.put("column_name", "b");
+        colB.put("type", "TEXT");
+        Map<String, Object> metric = new LinkedHashMap<>();
+        metric.put("metric_name", "count");
+        metric.put("metric_type", "count");
+        metric.put("expression", "COUNT(*)");
+        metric.put("description", null);
+        metric.put("d3format", null);
+        metric.put("currency", null);
+        metric.put("extra", null);
+        metric.put("verbose_name", "COUNT(*)");
+        metric.put("warning_text", null);
+
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("table_name", "t");
+        archive.put("schema", null);
+        archive.put("catalog", "c");
+        archive.put("sql", "select 1");
+        archive.put("main_dttm_col", null);
+        archive.put("description", null);
+        archive.put("filter_select_enabled", true);
+        archive.put("columns", List.of(colA, colB));
+        archive.put("metrics", List.of(metric));
+
+        Map<String, Object> serverColA = new LinkedHashMap<>(colA);
+        serverColA.put("id", 1);
+        serverColA.put("uuid", "u1");
+        serverColA.put("changed_on", "x");
+        serverColA.put("type_generic", "NUMERIC");
+        Map<String, Object> serverColB = new LinkedHashMap<>(colB);
+        serverColB.put("id", 2);
+        serverColB.put("uuid", "u2");
+        serverColB.put("changed_on", "x");
+        serverColB.put("type_generic", "STRING");
+        Map<String, Object> serverMetric = new LinkedHashMap<>(metric);
+        serverMetric.put("id", 1);
+        serverMetric.put("uuid", "m1");
+        serverMetric.put("changed_on", "x");
+
+        Map<String, Object> serverMap = new LinkedHashMap<>();
+        serverMap.put("table_name", "t");
+        serverMap.put("schema", null);
+        serverMap.put("catalog", "c");
+        serverMap.put("sql", "select 1");
+        serverMap.put("main_dttm_col", null);
+        serverMap.put("description", null);
+        serverMap.put("filter_select_enabled", true);
+        serverMap.put("columns", List.of(serverColB, serverColA));
+        serverMap.put("metrics", List.of(serverMetric));
+        serverMap.put("extra", null);
+        JsonNode server = MAPPER.valueToTree(serverMap);
+        assertFalse(CompareService.datasetChanged(archive, server));
+
+        serverMetric.put("expression", "COUNT(1)");
+        JsonNode changed = MAPPER.valueToTree(serverMap);
+        assertTrue(CompareService.datasetChangedFields(archive, changed).contains("metrics"));
+    }
+
+    @Test
+    void databaseComparesFlags() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("database_name", "db");
+        archive.put("expose_in_sqllab", true);
+        archive.put("allow_ctas", false);
+        JsonNode server = MAPPER.readTree("{\"database_name\":\"db\",\"expose_in_sqllab\":true,"
+                + "\"allow_ctas\":false,\"allow_cvas\":false,\"allow_dml\":false,"
+                + "\"allow_file_upload\":false,\"allow_run_async\":false,\"impersonate_user\":false,"
+                + "\"cache_timeout\":null}");
+        assertFalse(CompareService.databaseChanged(archive, server));
+        JsonNode changed = MAPPER.readTree("{\"database_name\":\"db\",\"expose_in_sqllab\":false,"
+                + "\"allow_ctas\":false,\"allow_cvas\":false,\"allow_dml\":false,"
+                + "\"allow_file_upload\":false,\"allow_run_async\":false,\"impersonate_user\":false,"
+                + "\"cache_timeout\":null}");
+        assertTrue(CompareService.databaseChangedFields(archive, changed).contains("expose_in_sqllab"));
+    }
+
+    @Test
     void datasetAndDatabaseCompare() throws Exception {
         Map<String, Object> ds = new LinkedHashMap<>();
         ds.put("table_name", "t");

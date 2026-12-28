@@ -64,7 +64,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 Подпись статуса выводится прямо в строке сущности; при наведении — какие поля отличаются (также список полей пишется в консоль браузера).
 
-Сравниваются ключевые поля: для дашборда — заголовок/slug/published/css, `json_metadata` и геометрия раскладки; для чарта — название/тип/description/`params` (без технических id); для датасета — `table_name`/schema/catalog/sql/`main_dttm_col`/description; для БД — `database_name`.
+Сравниваются ключевые поля: для дашборда — заголовок/slug/published/css/certified_*, `json_metadata` и геометрия раскладки; для чарта — название/тип/description/`params`/`query_context` (без технических id); для датасета — `table_name`/schema/catalog/sql/`main_dttm_col`/description, а также колонки, метрики, `extra` и базовые настройки; для БД — `database_name`, флаги (`expose_in_sqllab`, `allow_*`, `impersonate_user`) и `cache_timeout` (URI/extra Superset API не отдаёт).
 
 Что делает выбор эндпоинта (API Superset):
 | Эндпоинт | Что перезаписывает | Вложенные сущности |
@@ -103,7 +103,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 - Валидация до постановки в очередь: непустые base URL/логин/пароль, файлы `.zip` и валидный экспорт (`metadata.yaml`). Ошибки возвращаются как `400 {"error": "..."}`.
 - Защита от zip-bomb: лимиты на число записей (`importer.max-zip-entries`, по умолч. 1000) и суммарный распакованный размер (`importer.max-uncompressed-mb`, по умолч. 500 МБ), число файлов в запросе (`importer.max-files`, по умолч. 100).
 - При остановке контейнера незавершённые задачи помечаются как `INTERRUPTED` (graceful shutdown, ожидание текущей задачи до 30 с).
-- **Сессия и повторная авторизация:** после входа ставится remember-me cookie (HttpOnly, срок `IMPORTER_REMEMBER_DAYS`, по умолч. 30 дней), поэтому при истечении сессии вход происходит незаметно. Если cookie нет/истекла — `401` для `/api/**` и редирект на `/login.html?expired=1`. Таймаут сессии — 8 часов. Ключ подписи cookie: `IMPORTER_REMEMBER_KEY`.
+- **Сессия и повторная авторизация:** после входа ставится remember-me cookie (HttpOnly, срок `IMPORTER_REMEMBER_DAYS`, по умолч. 30 дней), поэтому при истечении сессии вход происходит незаметно. Если cookie нет/истекла — `401` для `/api/**` и редирект на `/login.html?expired=1`. Таймаут сессии — 8 часов. Ключ подписи cookie: `IMPORTER_REMEMBER_KEY`; если не задан — генерируется случайный и сохраняется в `./data/remember.key` (права 600). BCrypt-хэш пароля входа хранится в `./data/auth.hash` (пересчитывается при смене `IMPORTER_PASSWORD`), чтобы remember-me работал и после рестарта контейнера.
 - **Логи запросов:** каждый запрос пишется в stdout контейнера (`docker logs superset-importer`) в виде `POST /api/import -> 202`.
 - **Таймауты HTTP:** подключение — 20 с, запрос — 300 с (`IMPORTER_HTTP_CONNECT_TIMEOUT_SECONDS`, `IMPORTER_HTTP_TIMEOUT_SECONDS`). При обрыве сети/VPN задача завершается с ошибкой (`Superset request timed out...`), а очередь не зависает.
 - **Безопасность:** логин/пароль для входа хранятся в env. Ограничь доступ к тому `./data` и порту (не выставляй наружу без необходимости).
@@ -112,7 +112,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.8.2.jar
+java -jar target/superset-importer-1.9.0.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).

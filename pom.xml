@@ -13,7 +13,7 @@
 
     <groupId>com.company</groupId>
     <artifactId>superset-importer</artifactId>
-    <version>1.8.2</version>
+    <version>1.9.0</version>
     <name>superset-importer</name>
     <description>Web tool for importing Superset dashboards (with charts and datasets) via the API</description>
 

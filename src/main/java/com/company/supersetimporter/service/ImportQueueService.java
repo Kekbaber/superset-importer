@@ -107,13 +107,35 @@ public class ImportQueueService {
         }
 
         String newId = UUID.randomUUID().toString();
+        Path newDir = uploadsDir.resolve(newId);
+        int copied = 0;
+        try {
+            Files.createDirectories(newDir);
+            try (Stream<Path> s = Files.list(dir)) {
+                for (Path f : s.filter(p -> p.toString().toLowerCase().endsWith(".zip")).toList()) {
+                    Files.copy(f, newDir.resolve(f.getFileName()),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    copied++;
+                }
+            }
+        } catch (IOException e) {
+            deleteDir(newDir);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "cannot copy archives: "
+                            + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+        if (copied == 0) {
+            deleteDir(newDir);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "archives are not available");
+        }
+
         Job job = new Job();
         job.setId(newId);
         job.setStatus("QUEUED");
         job.setBaseUrl(old.getBaseUrl());
         job.setUsername(old.getUsername());
         job.setPassword(old.getPassword());
-        job.setArchiveDir(old.getArchiveDir()); // reuse saved filtered archive
+        job.setArchiveDir(newDir.toString()); // own copy: safe from cleanup of the old job
         job.setFileName(old.getFileName());
         job.setTargetName(old.getTargetName());
         job.setEndpoint(old.getEndpoint());

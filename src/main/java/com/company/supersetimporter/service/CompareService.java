@@ -249,6 +249,39 @@ public class CompareService {
                                 + " which does not exist on the target server (use Assets mode to create it)");
                     }
                 }
+
+                // Datasets referenced by native filters (metadata.native_filter_configuration).
+                java.util.Set<String> nativeFilterDatasets = new HashSet<>();
+                for (ArchivePreview.DashboardInfo d : p.dashboards()) {
+                    if (!selectedDash.contains(d.uuid())) {
+                        continue;
+                    }
+                    Map<String, Object> raw = data.dashboards().get(d.uuid());
+                    if (raw == null || !(raw.get("metadata") instanceof Map<?, ?> meta)) {
+                        continue;
+                    }
+                    Object nfc = meta.get("native_filter_configuration");
+                    if (!(nfc instanceof List<?> filters)) {
+                        continue;
+                    }
+                    for (Object f : filters) {
+                        if (!(f instanceof Map<?, ?> fm)
+                                || !(fm.get("targets") instanceof List<?> targets)) {
+                            continue;
+                        }
+                        for (Object t : targets) {
+                            if (t instanceof Map<?, ?> tm && tm.get("datasetUuid") != null) {
+                                nativeFilterDatasets.add(String.valueOf(tm.get("datasetUuid")));
+                            }
+                        }
+                    }
+                }
+                for (String ds : nativeFilterDatasets) {
+                    if (client.findIdByUuid(baseUrl, token, "dataset", ds) == null) {
+                        throw new IllegalArgumentException("dashboard native filter references dataset " + ds
+                                + " which does not exist on the target server (use Assets mode to create it)");
+                    }
+                }
             }
         } catch (IllegalArgumentException e) {
             throw e;
@@ -428,6 +461,13 @@ public class CompareService {
         if (!normStr(a.get("css")).equals(normStr(text(s, "css")))) {
             changed.add("css");
         }
+        if (!normStr(a.get("certified_by")).equals(normStr(text(s, "certified_by")))) {
+            changed.add("certified_by");
+        }
+        if (!normStr(a.get("certification_details"))
+                .equals(normStr(text(s, "certification_details")))) {
+            changed.add("certification_details");
+        }
         Map<String, String> aIds = positionIdToUuid(a.get("position"));
         Object sPosition = parseJsonOrRaw(text(s, "position_json"));
         Map<String, String> sIds = positionIdToUuid(sPosition);
@@ -467,12 +507,25 @@ public class CompareService {
         if (!canonical(aParams).equals(canonical(sParams))) {
             changed.add("params");
         }
+        Object aQc = normalizeQueryContext(a.get("query_context"));
+        Object sQc = normalizeQueryContext(text(s, "query_context"));
+        if (!canonical(aQc).equals(canonical(sQc))) {
+            changed.add("query_context");
+        }
         return changed;
     }
 
     static boolean chartChanged(Map<String, Object> a, JsonNode s) {
         return !chartChangedFields(a, s).isEmpty();
     }
+
+    private static final List<String> DATASET_COLUMN_KEYS = List.of(
+            "column_name", "description", "expression", "filterable", "groupby", "is_active",
+            "is_dttm", "python_date_format", "type", "verbose_name", "advanced_data_type", "extra");
+
+    private static final List<String> DATASET_METRIC_KEYS = List.of(
+            "metric_name", "metric_type", "expression", "description", "d3format", "currency",
+            "extra", "verbose_name", "warning_text");
 
     static List<String> datasetChangedFields(Map<String, Object> a, JsonNode s) {
         List<String> changed = new ArrayList<>();
@@ -485,7 +538,66 @@ public class CompareService {
                 changed.add(f);
             }
         }
+        if (normBool(a.get("filter_select_enabled")) != normBool(text(s, "filter_select_enabled"))) {
+            changed.add("filter_select_enabled");
+        }
+        for (String f : List.of("default_endpoint", "cache_timeout", "offset", "fetch_values_predicate")) {
+            if (!normStr(a.get(f)).equals(normStr(text(s, f)))) {
+                changed.add(f);
+            }
+        }
+        Object aCols = normalizeList(a.get("columns"), DATASET_COLUMN_KEYS, "column_name");
+        Object sCols = normalizeList(parseJsonOrRaw(text(s, "columns")), DATASET_COLUMN_KEYS, "column_name");
+        if (!canonical(aCols).equals(canonical(sCols))) {
+            changed.add("columns");
+        }
+        Object aMetrics = normalizeList(a.get("metrics"), DATASET_METRIC_KEYS, "metric_name");
+        Object sMetrics = normalizeList(parseJsonOrRaw(text(s, "metrics")), DATASET_METRIC_KEYS, "metric_name");
+        if (!canonical(aMetrics).equals(canonical(sMetrics))) {
+            changed.add("metrics");
+        }
+        Object aExtra = normalizeJsonField(a.get("extra"));
+        Object sExtra = normalizeJsonField(text(s, "extra"));
+        if (!canonical(aExtra).equals(canonical(sExtra))) {
+            changed.add("extra");
+        }
         return changed;
+    }
+
+    private static Object normalizeList(Object value, List<String> keys, String sortKey) {
+        Object parsed = value instanceof String s ? parseJsonOrRaw(s) : value;
+        if (!(parsed instanceof List<?> list)) {
+            return parsed;
+        }
+        List<Object> out = new ArrayList<>();
+        for (Object o : list) {
+            if (!(o instanceof Map<?, ?> m)) {
+                out.add(o);
+                continue;
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (String k : keys) {
+                row.put(k, m.get(k));
+            }
+            out.add(row);
+        }
+        out.sort((x, y) -> {
+            String sx = x instanceof Map<?, ?> m ? String.valueOf(m.get(sortKey)) : "";
+            String sy = y instanceof Map<?, ?> m ? String.valueOf(m.get(sortKey)) : "";
+            return sx.compareTo(sy);
+        });
+        return out;
+    }
+
+    private static Object normalizeJsonField(Object value) {
+        Object parsed = value instanceof String s ? parseJsonOrRaw(s) : value;
+        if (parsed instanceof Map<?, ?> m && m.isEmpty()) {
+            return null;
+        }
+        if (parsed instanceof String s && s.isBlank()) {
+            return null;
+        }
+        return parsed;
     }
 
     static boolean datasetChanged(Map<String, Object> a, JsonNode s) {
@@ -500,6 +612,15 @@ public class CompareService {
         }
         if (!normStr(a.get("database_name")).equals(normStr(text(s, "database_name")))) {
             changed.add("database_name");
+        }
+        for (String f : List.of("expose_in_sqllab", "allow_run_async", "allow_ctas", "allow_cvas",
+                "allow_dml", "allow_file_upload", "impersonate_user")) {
+            if (normBool(a.get(f)) != normBool(text(s, f))) {
+                changed.add(f);
+            }
+        }
+        if (!normStr(a.get("cache_timeout")).equals(normStr(text(s, "cache_timeout")))) {
+            changed.add("cache_timeout");
         }
         return changed;
     }
@@ -841,6 +962,42 @@ public class CompareService {
             return c.isEmpty();
         }
         return false;
+    }
+
+    private static Object normalizeQueryContext(Object value) {
+        Object parsed = value instanceof String s ? parseJsonOrRaw(s) : value;
+        return parsed == null ? null : stripDatasourceIds(parsed);
+    }
+
+    private static Object stripDatasourceIds(Object o) {
+        if (o instanceof Map<?, ?> m) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                String k = String.valueOf(e.getKey());
+                Object v = e.getValue();
+                if ("datasource".equals(k) && v instanceof Map<?, ?> ds) {
+                    Map<String, Object> dsCopy = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> de : ds.entrySet()) {
+                        String dk = String.valueOf(de.getKey());
+                        if (!"id".equals(dk)) {
+                            dsCopy.put(dk, stripDatasourceIds(de.getValue()));
+                        }
+                    }
+                    copy.put(k, dsCopy);
+                } else {
+                    copy.put(k, stripDatasourceIds(v));
+                }
+            }
+            return copy;
+        }
+        if (o instanceof List<?> l) {
+            List<Object> out = new ArrayList<>();
+            for (Object item : l) {
+                out.add(stripDatasourceIds(item));
+            }
+            return out;
+        }
+        return o;
     }
 
     @SuppressWarnings("unchecked")

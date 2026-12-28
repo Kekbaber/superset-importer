@@ -24,6 +24,9 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 
 @Configuration
@@ -36,11 +39,17 @@ public class SecurityConfig {
     @Value("${importer.password:admin}")
     private String password;
 
-    @Value("${importer.remember-me-key:superset-importer-remember-key}")
+    @Value("${importer.remember-me-key:}")
     private String rememberMeKey;
+
+    @Value("${importer.remember-key-file:./data/remember.key}")
+    private String rememberKeyFile;
 
     @Value("${importer.remember-me-days:30}")
     private int rememberMeDays;
+
+    @Value("${importer.auth-hash-file:./data/auth.hash}")
+    private String authHashFile;
 
     private final LoginAttemptService attempts;
     private final LoginRateLimitFilter rateLimitFilter;
@@ -59,9 +68,41 @@ public class SecurityConfig {
     public UserDetailsService userDetailsService() {
         return new InMemoryUserDetailsManager(
                 User.withUsername(username)
-                        .password(passwordEncoder().encode(password))
+                        .password(resolvePasswordHash())
                         .roles("ADMIN")
                         .build());
+    }
+
+    /**
+     * Stable BCrypt hash of the login password. BCrypt would produce a new hash
+     * on every startup (random salt), which would invalidate remember-me cookies
+     * after a container restart. The hash is persisted in ./data/auth.hash and
+     * re-generated if the configured password changes.
+     */
+    private String resolvePasswordHash() {
+        Path path = Path.of(authHashFile).toAbsolutePath().normalize();
+        try {
+            if (Files.exists(path)) {
+                String stored = Files.readString(path).trim();
+                if (!stored.isEmpty() && passwordEncoder().matches(password, stored)) {
+                    return stored;
+                }
+            }
+            String hash = passwordEncoder().encode(password);
+            if (path.getParent() != null) {
+                Files.createDirectories(path.getParent());
+            }
+            Files.writeString(path, hash);
+            try {
+                Files.setPosixFilePermissions(path,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (Exception ignored) {
+                // non-POSIX filesystem
+            }
+            return hash;
+        } catch (IOException e) {
+            throw new RuntimeException("cannot resolve password hash: " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -70,12 +111,48 @@ public class SecurityConfig {
      */
     @Bean
     public RememberMeServices rememberMeServices(UserDetailsService userDetailsService) {
-        TokenBasedRememberMeServices services = new TokenBasedRememberMeServices(rememberMeKey, userDetailsService);
+        TokenBasedRememberMeServices services = new TokenBasedRememberMeServices(
+                resolveRememberKey(), userDetailsService);
         services.setAlwaysRemember(true);
         services.setTokenValiditySeconds(rememberMeDays * 24 * 3600);
         services.setCookieName("SUPERSET_IMPORTER_REMEMBER");
         services.setParameter("remember-me");
         return services;
+    }
+
+    /**
+     * Key for signing remember-me cookies: IMPORTER_REMEMBER_KEY if configured,
+     * otherwise a random key generated once and kept in ./data/remember.key.
+     */
+    private String resolveRememberKey() {
+        if (rememberMeKey != null && !rememberMeKey.isBlank()) {
+            return rememberMeKey.trim();
+        }
+        Path path = Path.of(rememberKeyFile).toAbsolutePath().normalize();
+        try {
+            if (Files.exists(path)) {
+                String key = Files.readString(path).trim();
+                if (!key.isEmpty()) {
+                    return key;
+                }
+            }
+            byte[] bytes = new byte[32];
+            new java.security.SecureRandom().nextBytes(bytes);
+            String key = java.util.Base64.getEncoder().encodeToString(bytes);
+            if (path.getParent() != null) {
+                Files.createDirectories(path.getParent());
+            }
+            Files.writeString(path, key);
+            try {
+                Files.setPosixFilePermissions(path,
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (Exception ignored) {
+                // non-POSIX filesystem
+            }
+            return key;
+        } catch (IOException e) {
+            throw new RuntimeException("cannot resolve remember-me key: " + e.getMessage(), e);
+        }
     }
 
     @Bean
