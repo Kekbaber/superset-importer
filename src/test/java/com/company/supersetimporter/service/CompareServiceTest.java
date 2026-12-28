@@ -40,7 +40,7 @@ class CompareServiceTest {
 
     private static JsonNode dashboardServer(String title, int width) throws Exception {
         String pos = "{\"CHART-1\":{\"type\":\"CHART\",\"parents\":[\"ROOT_ID\",\"GRID_ID\"],"
-                + "\"meta\":{\"width\":" + width + ",\"height\":85,\"chartId\":1}}}";
+                + "\"meta\":{\"width\":" + width + ",\"height\":85,\"chartId\":1,\"uuid\":\"c1\"}}}";
         String json = "{\"dashboard_title\":\"" + title + "\",\"slug\":null,\"published\":false,\"css\":\"\","
                 + "\"json_metadata\":\"{\\\"a\\\":1,\\\"b\\\":2}\","
                 + "\"position_json\":" + MAPPER.writeValueAsString(pos) + "}";
@@ -121,6 +121,71 @@ class CompareServiceTest {
                 + "\"crossFilters\":{\"scope\":\"global\",\"chartsInScope\":[99]}}}}";
         JsonNode server = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
                 + "\"css\":\"\",\"json_metadata\":" + MAPPER.writeValueAsString(metaServer)
+                + ",\"position_json\":" + MAPPER.writeValueAsString(posServer) + "}");
+        assertFalse(CompareService.dashboardChanged(archive, server));
+    }
+
+    @Test
+    void nativeFilterDatasetIdResolvedToUuidAndScopeExcludedRemapped() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("dashboard_title", "D");
+        archive.put("slug", null);
+        archive.put("published", false);
+        archive.put("css", "");
+        Map<String, Object> archiveChart = new LinkedHashMap<>();
+        archiveChart.put("type", "CHART");
+        archiveChart.put("parents", List.of("ROOT_ID"));
+        archiveChart.put("meta", Map.of("width", 6, "height", 85, "chartId", 582, "uuid", "u-582"));
+        archive.put("position", Map.of("CHART-old", archiveChart));
+
+        Map<String, Object> targetA = new LinkedHashMap<>();
+        targetA.put("datasetUuid", "ds-uuid");
+        targetA.put("column", Map.of("name", "col1"));
+        Map<String, Object> filterA = new LinkedHashMap<>();
+        filterA.put("id", "F1");
+        filterA.put("targets", List.of(targetA));
+        filterA.put("scope", Map.of("excluded", List.of(582)));
+        Map<String, Object> metaA = new LinkedHashMap<>();
+        metaA.put("native_filter_configuration", List.of(filterA));
+        archive.put("metadata", metaA);
+
+        String metaServerStr = "{\"native_filter_configuration\":[{\"id\":\"F1\","
+                + "\"targets\":[{\"datasetId\":34,\"column\":{\"name\":\"col1\"}}],"
+                + "\"scope\":{\"excluded\":[99]}}]}";
+        String posServer = "{\"CHART-new\":{\"type\":\"CHART\",\"parents\":[\"ROOT_ID\"],"
+                + "\"meta\":{\"width\":6,\"height\":85,\"chartId\":99,\"uuid\":\"u-582\"}}}";
+        JsonNode server = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
+                + "\"css\":\"\",\"json_metadata\":" + MAPPER.writeValueAsString(metaServerStr)
+                + ",\"position_json\":" + MAPPER.writeValueAsString(posServer) + "}");
+
+        assertTrue(CompareService.dashboardChangedFields(archive, server, Map.of()).contains("metadata"));
+        assertFalse(CompareService.dashboardChangedFields(archive, server, Map.of("34", "ds-uuid")).contains("metadata"));
+        assertFalse(CompareService.dashboardChangedFields(archive, server, Map.of("34", "ds-uuid")).contains("position"));
+    }
+
+    @Test
+    void filterScopesAndDefaultFiltersNormalized() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("dashboard_title", "D");
+        archive.put("slug", null);
+        archive.put("published", false);
+        archive.put("css", "");
+        Map<String, Object> archiveChart = new LinkedHashMap<>();
+        archiveChart.put("type", "CHART");
+        archiveChart.put("parents", List.of("ROOT_ID"));
+        archiveChart.put("meta", Map.of("width", 6, "height", 85, "chartId", 582, "uuid", "u-582"));
+        archive.put("position", Map.of("CHART-1", archiveChart));
+        Map<String, Object> metaA = new LinkedHashMap<>();
+        metaA.put("filter_scopes", Map.of("582", Map.of("col1", Map.of("immune", List.of(582)))));
+        metaA.put("default_filters", "{\"582\":[\"v\"]}");
+        archive.put("metadata", metaA);
+
+        String metaServerStr = "{\"filter_scopes\":{\"99\":{\"col1\":{\"immune\":[99]}}},"
+                + "\"default_filters\":\"{\\\"99\\\":[\\\"v\\\"]}\"}";
+        String posServer = "{\"CHART-1\":{\"type\":\"CHART\",\"parents\":[\"ROOT_ID\"],"
+                + "\"meta\":{\"width\":6,\"height\":85,\"chartId\":99,\"uuid\":\"u-582\"}}}";
+        JsonNode server = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
+                + "\"css\":\"\",\"json_metadata\":" + MAPPER.writeValueAsString(metaServerStr)
                 + ",\"position_json\":" + MAPPER.writeValueAsString(posServer) + "}");
         assertFalse(CompareService.dashboardChanged(archive, server));
     }

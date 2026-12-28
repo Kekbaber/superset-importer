@@ -72,7 +72,8 @@ public class CompareService {
                             status = "CHANGED";
                             details.add("missing");
                         } else {
-                            details = dashboardChangedFields(archive, srv);
+                            Map<String, String> datasetIds = resolveDatasetIds(client, baseUrl, token, srv);
+                            details = dashboardChangedFields(archive, srv, datasetIds);
                             status = details.isEmpty() ? "SAME" : "CHANGED";
                         }
                     }
@@ -203,6 +204,48 @@ public class CompareService {
         }
     }
 
+    /** Resolve numeric datasetId values used in server dashboard native filters to dataset UUIDs. */
+    private Map<String, String> resolveDatasetIds(SupersetClient client, String baseUrl,
+                                                  String token, JsonNode dashboard) {
+        Map<String, String> result = new LinkedHashMap<>();
+        Object meta = parseJsonOrRaw(text(dashboard, "json_metadata"));
+        if (!(meta instanceof Map<?, ?> m)) {
+            return result;
+        }
+        Object filters = m.get("native_filter_configuration");
+        if (!(filters instanceof List<?> list)) {
+            return result;
+        }
+        for (Object f : list) {
+            if (!(f instanceof Map<?, ?> filter)) {
+                continue;
+            }
+            Object targets = filter.get("targets");
+            if (!(targets instanceof List<?> tlist)) {
+                continue;
+            }
+            for (Object t : tlist) {
+                if (t instanceof Map<?, ?> target && target.get("datasetId") != null) {
+                    Object rawId = target.get("datasetId");
+                    String key = idKey(rawId);
+                    if (result.containsKey(key)) {
+                        continue;
+                    }
+                    try {
+                        long id = Long.parseLong(String.valueOf(rawId).trim());
+                        JsonNode ds = client.getById(baseUrl, token, "dataset", id);
+                        if (ds != null && ds.hasNonNull("uuid")) {
+                            result.put(key, ds.get("uuid").asText());
+                        }
+                    } catch (Exception ignored) {
+                        // unresolved id: leave as-is in comparison
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
     private Map<String, Object> result(String uploadId, String kind, String uuid, String name,
                                        String status, List<String> details) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -309,6 +352,11 @@ public class CompareService {
     // ---------------------------------------------------------------------
 
     static List<String> dashboardChangedFields(Map<String, Object> a, JsonNode s) {
+        return dashboardChangedFields(a, s, Map.of());
+    }
+
+    static List<String> dashboardChangedFields(Map<String, Object> a, JsonNode s,
+                                               Map<String, String> serverDatasetIdToUuid) {
         List<String> changed = new ArrayList<>();
         if (a == null) {
             changed.add("archive");
@@ -329,9 +377,10 @@ public class CompareService {
         Map<String, String> aIds = positionIdToUuid(a.get("position"));
         Object sPosition = parseJsonOrRaw(text(s, "position_json"));
         Map<String, String> sIds = positionIdToUuid(sPosition);
-        if (!canonical(normalizeDashboardMetadata(a.get("metadata"), aIds))
+        Map<String, String> datasetIds = serverDatasetIdToUuid == null ? Map.of() : serverDatasetIdToUuid;
+        if (!canonical(normalizeDashboardMetadata(a.get("metadata"), aIds, datasetIds))
                 .equals(canonical(normalizeDashboardMetadata(
-                        parseJsonOrRaw(text(s, "json_metadata")), sIds)))) {
+                        parseJsonOrRaw(text(s, "json_metadata")), sIds, datasetIds)))) {
             changed.add("metadata");
         }
         if (!normalizePosition(a.get("position")).equals(normalizePosition(sPosition))) {
@@ -560,7 +609,8 @@ public class CompareService {
         return copy;
     }
 
-    private static Object normalizeDashboardMetadata(Object metadata, Map<String, String> idToUuid) {
+    private static Object normalizeDashboardMetadata(Object metadata, Map<String, String> idToUuid,
+                                                    Map<String, String> datasetIdToUuid) {
         if (!(metadata instanceof Map<?, ?> m)) {
             return metadata;
         }
@@ -600,10 +650,122 @@ public class CompareService {
                 }
                 case "expanded_slices" -> copy.put(key, remapIdKeyedMap(value, idToUuid, false));
                 case "timed_refresh_immune_slices" -> copy.put(key, remapIdList(value, idToUuid));
+                case "native_filter_configuration" ->
+                        copy.put(key, normalizeNativeFilters(value, idToUuid, datasetIdToUuid));
+                case "filter_scopes" -> copy.put(key, normalizeFilterScopes(value, idToUuid));
+                case "default_filters" -> copy.put(key, normalizeDefaultFilters(value, idToUuid));
                 default -> copy.put(key, value);
             }
         }
         return copy;
+    }
+
+    private static Object normalizeNativeFilters(Object value, Map<String, String> idToUuid,
+                                                 Map<String, String> datasetIdToUuid) {
+        if (!(value instanceof List<?> filters)) {
+            return value;
+        }
+        List<Object> out = new ArrayList<>();
+        for (Object f : filters) {
+            if (!(f instanceof Map<?, ?> filterMap)) {
+                out.add(f);
+                continue;
+            }
+            Map<String, Object> filter = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> fe : filterMap.entrySet()) {
+                String fk = String.valueOf(fe.getKey());
+                Object fv = fe.getValue();
+                if ("targets".equals(fk) && fv instanceof List<?> targets) {
+                    List<Object> normTargets = new ArrayList<>();
+                    for (Object t : targets) {
+                        if (t instanceof Map<?, ?> targetMap) {
+                            Map<String, Object> target = new LinkedHashMap<>();
+                            for (Map.Entry<?, ?> te : targetMap.entrySet()) {
+                                String tk = String.valueOf(te.getKey());
+                                if ("datasetId".equals(tk) || "datasetUuid".equals(tk)) {
+                                    continue;
+                                }
+                                target.put(tk, te.getValue());
+                            }
+                            Object rawUuid = targetMap.get("datasetUuid");
+                            Object rawId = targetMap.get("datasetId");
+                            String datasetRef = rawUuid != null ? String.valueOf(rawUuid)
+                                    : (rawId != null ? datasetIdToUuid.get(idKey(rawId)) : null);
+                            if (datasetRef != null) {
+                                target.put("datasetUuid", datasetRef);
+                            } else {
+                                target.put("datasetKey", canonical(rawUuid != null ? rawUuid : rawId));
+                            }
+                            normTargets.add(target);
+                        } else {
+                            normTargets.add(t);
+                        }
+                    }
+                    filter.put(fk, normTargets);
+                } else if ("scope".equals(fk) && fv instanceof Map<?, ?> scope) {
+                    Map<String, Object> sc = new LinkedHashMap<>();
+                    for (Map.Entry<?, ?> se : scope.entrySet()) {
+                        String sk = String.valueOf(se.getKey());
+                        if ("excluded".equals(sk)) {
+                            sc.put(sk, remapIdList(se.getValue(), idToUuid));
+                        } else {
+                            sc.put(sk, se.getValue());
+                        }
+                    }
+                    filter.put(fk, sc);
+                } else {
+                    filter.put(fk, fv);
+                }
+            }
+            out.add(filter);
+        }
+        return out;
+    }
+
+    private static Object normalizeFilterScopes(Object value, Map<String, String> idToUuid) {
+        if (!(value instanceof Map<?, ?> scopes)) {
+            return value;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : scopes.entrySet()) {
+            String uuid = idToUuid.get(idKey(e.getKey()));
+            if (uuid == null) {
+                continue; // stale reference to a chart not present in position
+            }
+            Object cols = e.getValue();
+            if (cols instanceof Map<?, ?> colsMap) {
+                Map<String, Object> normCols = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> ce : colsMap.entrySet()) {
+                    Object attrs = ce.getValue();
+                    if (attrs instanceof Map<?, ?> attrsMap) {
+                        Map<String, Object> normAttrs = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> ae : attrsMap.entrySet()) {
+                            String ak = String.valueOf(ae.getKey());
+                            if ("immune".equals(ak)) {
+                                normAttrs.put(ak, remapIdList(ae.getValue(), idToUuid));
+                            } else {
+                                normAttrs.put(ak, ae.getValue());
+                            }
+                        }
+                        normCols.put(String.valueOf(ce.getKey()), normAttrs);
+                    } else {
+                        normCols.put(String.valueOf(ce.getKey()), attrs);
+                    }
+                }
+                out.put(uuid, normCols);
+            } else {
+                out.put(uuid, cols);
+            }
+        }
+        return out;
+    }
+
+    private static Object normalizeDefaultFilters(Object value, Map<String, String> idToUuid) {
+        Object parsed = value instanceof String s ? parseJsonOrRaw(s) : value;
+        if (parsed instanceof Map<?, ?> map) {
+            return remapIdKeyedMap(map, idToUuid, false);
+        }
+        return parsed;
     }
 
     /**
@@ -644,8 +806,10 @@ public class CompareService {
             Object width = meta.get("width");
             Object height = meta.get("height");
             Object parents = node.get("parents");
-            out.put(String.valueOf(e.getKey()),
-                    canonical(Arrays.asList(width, height, parents)));
+            String key = meta.get("uuid") != null && !String.valueOf(meta.get("uuid")).isBlank()
+                    ? String.valueOf(meta.get("uuid"))
+                    : String.valueOf(e.getKey());
+            out.put(key, canonical(Arrays.asList(width, height, parents)));
         }
         return out.toString();
     }
