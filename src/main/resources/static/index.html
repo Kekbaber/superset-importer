@@ -47,6 +47,7 @@
         .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
         .dot-NEW { background:#1d8a4f; } .dot-SAME { background:#b8bec8; } .dot-CHANGED { background:#f08c00; }
         .tree-item .st-label { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; white-space:nowrap; }
+        .tree-item .st-label[hidden] { display:none; }
         .tree-item.st-NEW { background:#eef8f1; border-left-color:#1d8a4f; }
         .tree-item.st-NEW .st-label { background:#1d8a4f; color:#fff; }
         .tree-item.st-SAME { background:#fafbfc; border-left-color:#c5cbd3; }
@@ -495,65 +496,128 @@
             .replace(/"/g, '&quot;');
     }
 
+    function statusKey(kind, uuid) {
+        return (KIND_SINGULAR[kind] || kind) + ':' + uuid;
+    }
+
+    function statusMeta(info) {
+        const st = info && info.status;
+        let title = st ? (STATUS_TITLES[st] || '') : '';
+        if (st === 'CHANGED' && info.details && info.details.length) {
+            title += ': ' + info.details.join(', ');
+        }
+        return { st, title };
+    }
+
+    function updateRowStatus(row, a, kind, uuid, selected) {
+        const info = selected ? a.compareStatus[statusKey(kind, uuid)] : null;
+        const { st, title } = statusMeta(info);
+        row.classList.remove('st-NEW', 'st-SAME', 'st-CHANGED');
+        if (st) row.classList.add('st-' + st);
+        row.title = title;
+        const label = row.querySelector('.st-label');
+        if (label) {
+            label.textContent = st ? (STATUS_LABELS[st] || st) : '';
+            label.hidden = !st;
+        }
+    }
+
+    function archiveCard(a) {
+        return Array.from(document.querySelectorAll('#archives [data-upload]'))
+            .find(el => el.dataset.upload === a.preview.uploadId) || null;
+    }
+
+    function buildArchiveCard(a) {
+        const p = a.preview;
+        const card = document.createElement('div');
+        card.className = 'card archive-card';
+        card.dataset.upload = p.uploadId;
+
+        const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
+            `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+        let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
+        if (a.endpoint === 'assets') {
+            opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
+        }
+        if (a.endpoint === 'dataset') {
+            opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
+            opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
+        }
+
+        let groupsHtml = '';
+        for (const kind of visibleGroups(a)) {
+            const items = p[kind] || [];
+            if (!items.length) continue;
+            const rows = items.map(item => {
+                const selected = a.selection[kind].has(item.uuid);
+                const checked = selected ? ' checked' : '';
+                const info = selected ? a.compareStatus[statusKey(kind, item.uuid)] : null;
+                const { st, title } = statusMeta(info);
+                const stClass = st ? ' st-' + st : '';
+                const label = st
+                    ? `<span class="st-label">${esc(STATUS_LABELS[st] || st)}</span>`
+                    : '<span class="st-label" hidden></span>';
+                return `<div class="tree-item${stClass}" data-kind="${kind}" data-uuid="${esc(item.uuid)}" title="${esc(title)}">
+                    <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
+                    <label><span>${esc(itemLabel(kind, item))}</span>
+                    <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
+                    ${label}
+                </div>`;
+            }).join('');
+            groupsHtml += `<div class="tree-group"><div class="tree-title">${GROUPS[kind]} (${items.length})</div>${rows}</div>`;
+        }
+        if (!groupsHtml) groupsHtml = '<div class="hint">В архиве нет выбранных типов сущностей</div>';
+
+        card.innerHTML = `
+            <div class="arc-head">
+                <span class="name">${esc(p.fileName)}</span>
+                <span class="hint">${(p.size / 1024).toFixed(1)} КБ · metadata type: ${esc(p.metadataType || '—')}</span>
+                <button class="mini" data-role="remove">✕</button>
+            </div>
+            <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
+            <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(EP_HINTS[a.endpoint] || '')}</div>
+            <div class="tree">${groupsHtml}</div>
+        `;
+        return card;
+    }
+
     function renderArchives() {
         const root = $('archives');
         root.innerHTML = '';
-        archives.forEach(a => {
-            const p = a.preview;
-            const card = document.createElement('div');
-            card.className = 'card archive-card';
-            card.dataset.upload = p.uploadId;
+        archives.forEach(a => root.appendChild(buildArchiveCard(a)));
+    }
 
-            const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
-                `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    function rerenderArchive(a) {
+        const old = archiveCard(a);
+        if (old) old.replaceWith(buildArchiveCard(a));
+    }
 
-            let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
-            if (a.endpoint === 'assets') {
-                opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
-            }
-            if (a.endpoint === 'dataset') {
-                opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
-                opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
-            }
+    function refreshArchiveStatuses(a) {
+        const card = archiveCard(a);
+        if (!card) return;
+        card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
+            const kind = row.dataset.kind;
+            const uuid = row.dataset.uuid;
+            const selected = a.selection[kind] && a.selection[kind].has(uuid);
+            updateRowStatus(row, a, kind, uuid, !!selected);
+        });
+    }
 
-            let groupsHtml = '';
-            for (const kind of visibleGroups(a)) {
-                const items = p[kind] || [];
-                if (!items.length) continue;
-                const rows = items.map(item => {
-                    const checked = a.selection[kind].has(item.uuid) ? ' checked' : '';
-                    const statusKind = KIND_SINGULAR[kind] || kind;
-                    const info = a.compareStatus[statusKind + ':' + item.uuid];
-                    const st = info && info.status;
-                    const stClass = st ? ' st-' + st : '';
-                    let stTitle = st ? STATUS_TITLES[st] || '' : '';
-                    if (st === 'CHANGED' && info.details && info.details.length) {
-                        stTitle += ': ' + info.details.join(', ');
-                    }
-                    const label = st
-                        ? `<span class="st-label">${esc(STATUS_LABELS[st] || st)}</span>` : '';
-                    return `<div class="tree-item${stClass}" title="${esc(stTitle)}">
-                        <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
-                        <label><span>${esc(itemLabel(kind, item))}</span>
-                        <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
-                        ${label}
-                    </div>`;
-                }).join('');
-                groupsHtml += `<div class="tree-group"><div class="tree-title">${GROUPS[kind]} (${items.length})</div>${rows}</div>`;
-            }
-            if (!groupsHtml) groupsHtml = '<div class="hint">В архиве нет выбранных типов сущностей</div>';
+    function refreshAllStatuses() {
+        archives.forEach(refreshArchiveStatuses);
+    }
 
-            card.innerHTML = `
-                <div class="arc-head">
-                    <span class="name">${esc(p.fileName)}</span>
-                    <span class="hint">${(p.size / 1024).toFixed(1)} КБ · metadata type: ${esc(p.metadataType || '—')}</span>
-                    <button class="mini" data-role="remove">✕</button>
-                </div>
-                <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
-                <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(EP_HINTS[a.endpoint] || '')}</div>
-                <div class="tree">${groupsHtml}</div>
-            `;
-            root.appendChild(card);
+    function syncArchiveSelection(a) {
+        const card = archiveCard(a);
+        if (!card) return;
+        card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
+            const kind = row.dataset.kind;
+            const uuid = row.dataset.uuid;
+            const selected = a.selection[kind] && a.selection[kind].has(uuid);
+            const cb = row.querySelector('input[data-role="item"]');
+            if (cb) cb.checked = !!selected;
+            updateRowStatus(row, a, kind, uuid, !!selected);
         });
     }
 
@@ -561,9 +625,10 @@
     $('archives').addEventListener('click', e => {
         const btn = e.target.closest('button[data-role="remove"]');
         if (!btn) return;
-        const uploadId = btn.closest('[data-upload]').dataset.upload;
+        const cardEl = btn.closest('[data-upload]');
+        const uploadId = cardEl.dataset.upload;
         archives = archives.filter(a => a.preview.uploadId !== uploadId);
-        renderArchives();
+        cardEl.remove();
     });
 
     $('archives').addEventListener('change', e => {
@@ -574,16 +639,14 @@
         const role = e.target.dataset.role;
         if (role === 'endpoint') {
             a.endpoint = e.target.value;
-            a.compareStatus = {};
             applyEndpointDefaults(a);
-            renderArchives();
+            rerenderArchive(a);
             scheduleCompare();
         } else if (role === 'removeDb') {
             a.removeDb = e.target.checked;
-            a.compareStatus = {};
             if (a.removeDb) a.selection.databases.clear();
             addDependencies(a);
-            renderArchives();
+            syncArchiveSelection(a);
             scheduleCompare();
         } else if (role === 'syncColumns') {
             a.syncColumns = e.target.checked;
@@ -592,7 +655,6 @@
         } else if (role === 'item') {
             const kind = e.target.dataset.kind;
             const uuid = e.target.dataset.uuid;
-            a.compareStatus = {};
             if (e.target.checked) {
                 a.selection[kind].add(uuid);
                 addDependencies(a);
@@ -600,7 +662,7 @@
                 a.selection[kind].delete(uuid);
                 pruneUp(a);
             }
-            renderArchives();
+            syncArchiveSelection(a);
             scheduleCompare();
         }
     });
@@ -622,8 +684,11 @@
                 return;
             }
             const previews = await res.json();
-            previews.forEach(p => archives.push(makeArchive(p)));
-            renderArchives();
+            previews.forEach(p => {
+                const a = makeArchive(p);
+                archives.push(a);
+                $('archives').appendChild(buildArchiveCard(a));
+            });
             $('analyzeHint').textContent = '';
             appendLog('Проанализировано архивов: ' + previews.length);
             scheduleCompare();
@@ -675,7 +740,7 @@
         if (!hasCredentials()) {
             compareSeq++;
             archives.forEach(a => { a.compareStatus = {}; });
-            renderArchives();
+            refreshAllStatuses();
             $('compareInfo').textContent = 'укажите base URL, логин и пароль (или выберите профиль) — статусы появятся автоматически';
             return;
         }
@@ -710,8 +775,18 @@
                     console.log('compare', r.kind, r.name || r.uuid, r.status, 'fields:', r.details);
                 }
             });
-            archives.forEach(a => { a.compareStatus = byUpload[a.preview.uploadId] || {}; });
-            renderArchives();
+            archives.forEach(a => {
+                const incoming = byUpload[a.preview.uploadId] || {};
+                const merged = Object.assign({}, a.compareStatus, incoming);
+                Object.keys(a.selection).forEach(kind => {
+                    a.selection[kind].forEach(uuid => {
+                        const key = statusKey(kind, uuid);
+                        if (!incoming[key]) delete merged[key];
+                    });
+                });
+                a.compareStatus = merged;
+            });
+            refreshAllStatuses();
             const c = { NEW: 0, SAME: 0, CHANGED: 0 };
             (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
             $('compareInfo').textContent = `новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`;
