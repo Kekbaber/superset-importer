@@ -146,6 +146,12 @@
         datasets: 'Датасеты',
         databases: 'Базы данных'
     };
+    const KIND_SINGULAR = {
+        dashboards: 'dashboard',
+        charts: 'chart',
+        datasets: 'dataset',
+        databases: 'database'
+    };
     const STATUS_TITLES = {
         NEW: 'Новый — будет создан',
         SAME: 'Совпадает с сервером',
@@ -394,7 +400,8 @@
                 if (!items.length) continue;
                 const rows = items.map(item => {
                     const checked = a.selection[kind].has(item.uuid) ? ' checked' : '';
-                    const info = a.compareStatus[kind + ':' + item.uuid];
+                    const statusKind = KIND_SINGULAR[kind] || kind;
+                    const info = a.compareStatus[statusKind + ':' + item.uuid];
                     const st = info && info.status;
                     const stClass = st ? ' st-' + st : '';
                     let stTitle = st ? STATUS_TITLES[st] || '' : '';
