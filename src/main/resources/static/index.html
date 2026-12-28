@@ -40,14 +40,19 @@
         .tree-group { margin-bottom:8px; }
         .tree-group:last-child { margin-bottom:0; }
         .tree-title { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:4px; }
-        .tree-item { display:flex; gap:8px; align-items:flex-start; font-size:13px; padding:2px 0; }
+        .tree-item { display:flex; gap:8px; align-items:center; font-size:13px; padding:4px 8px; border-left:3px solid transparent; border-radius:4px; margin:2px 0; }
         .tree-item .sub { color:var(--muted); font-size:11px; }
         .tree-item label { min-width:0; color:var(--text); display:block; }
         .opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
-        .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-top:4px; flex:0 0 auto; }
+        .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
         .dot-NEW { background:#1d8a4f; } .dot-SAME { background:#b8bec8; } .dot-CHANGED { background:#f08c00; }
-        .tree-item.st-NEW { background:#eef8f1; }
-        .tree-item.st-CHANGED { background:#fff6e8; }
+        .tree-item .st-label { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; white-space:nowrap; }
+        .tree-item.st-NEW { background:#eef8f1; border-left-color:#1d8a4f; }
+        .tree-item.st-NEW .st-label { background:#1d8a4f; color:#fff; }
+        .tree-item.st-SAME { background:#fafbfc; border-left-color:#c5cbd3; }
+        .tree-item.st-SAME .st-label { background:#e6e9ee; color:#4a5361; }
+        .tree-item.st-CHANGED { background:#fff6e8; border-left-color:#f08c00; }
+        .tree-item.st-CHANGED .st-label { background:#f08c00; color:#fff; }
         .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); align-items:center; margin-left:auto; }
         .legend span { display:inline-flex; align-items:center; gap:5px; }
         .legend .dot { margin-top:0; }
@@ -91,11 +96,11 @@
             <button id="clearBtn">Очистить</button>
         </div>
         <div class="row">
-            <button id="compareBtn">Сравнить с сервером</button>
             <span class="legend">
                 <span><i class="dot dot-NEW"></i> новый</span>
                 <span><i class="dot dot-SAME"></i> совпадает</span>
                 <span><i class="dot dot-CHANGED"></i> изменится</span>
+                <span id="compareInfo" class="hint"></span>
             </span>
         </div>
         <div class="hint" id="analyzeHint"></div>
@@ -146,6 +151,7 @@
         SAME: 'Совпадает с сервером',
         CHANGED: 'Изменится — будет перезаписан'
     };
+    const STATUS_LABELS = { NEW: 'новый', SAME: 'совпадает', CHANGED: 'изменится' };
 
     function csrfToken() {
         const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -210,6 +216,7 @@
             $('password').placeholder = 'сохранён — оставьте пустым';
         }
         loadProfiles();
+        scheduleCompare();
     };
     $('loadBtn').onclick = async () => {
         const name = $('profileSelect').value;
@@ -223,6 +230,7 @@
             $('password').value = '';
             $('password').placeholder = 'сохранён — оставьте пустым';
             activeProfile = p.name;
+            scheduleCompare();
         }
     };
     $('deleteBtn').onclick = async () => {
@@ -386,14 +394,20 @@
                 if (!items.length) continue;
                 const rows = items.map(item => {
                     const checked = a.selection[kind].has(item.uuid) ? ' checked' : '';
-                    const st = a.compareStatus[kind + ':' + item.uuid];
+                    const info = a.compareStatus[kind + ':' + item.uuid];
+                    const st = info && info.status;
                     const stClass = st ? ' st-' + st : '';
-                    const stTitle = st ? STATUS_TITLES[st] || '' : '';
-                    const dot = st ? `<span class="dot dot-${esc(st)}"></span>` : '';
-                    return `<div class="tree-item${stClass}" title="${esc(stTitle)}">${dot}
+                    let stTitle = st ? STATUS_TITLES[st] || '' : '';
+                    if (st === 'CHANGED' && info.details && info.details.length) {
+                        stTitle += ': ' + info.details.join(', ');
+                    }
+                    const label = st
+                        ? `<span class="st-label">${esc(STATUS_LABELS[st] || st)}</span>` : '';
+                    return `<div class="tree-item${stClass}" title="${esc(stTitle)}">
                         <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
                         <label><span>${esc(itemLabel(kind, item))}</span>
                         <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
+                        ${label}
                     </div>`;
                 }).join('');
                 groupsHtml += `<div class="tree-group"><div class="tree-title">${GROUPS[kind]} (${items.length})</div>${rows}</div>`;
@@ -433,12 +447,14 @@
             a.compareStatus = {};
             applyEndpointDefaults(a);
             renderArchives();
+            scheduleCompare();
         } else if (role === 'removeDb') {
             a.removeDb = e.target.checked;
             a.compareStatus = {};
             if (a.removeDb) a.selection.databases.clear();
             addDependencies(a);
             renderArchives();
+            scheduleCompare();
         } else if (role === 'syncColumns') {
             a.syncColumns = e.target.checked;
         } else if (role === 'syncMetrics') {
@@ -455,6 +471,7 @@
                 pruneUp(a);
             }
             renderArchives();
+            scheduleCompare();
         }
     });
 
@@ -479,6 +496,7 @@
             renderArchives();
             $('analyzeHint').textContent = '';
             appendLog('Проанализировано архивов: ' + previews.length);
+            scheduleCompare();
         } catch (e) {
             appendLog('Ошибка запроса: ' + e);
             $('analyzeHint').textContent = '';
@@ -487,7 +505,7 @@
         }
     };
 
-    $('clearBtn').onclick = () => { archives = []; renderArchives(); };
+    $('clearBtn').onclick = () => { archives = []; $('compareInfo').textContent = ''; renderArchives(); };
 
     // ---- import / compare payload ----
     function archivesPayload() {
@@ -506,9 +524,33 @@
         }));
     }
 
+    // ---- auto compare ----
+    let compareTimer = null;
+    let compareSeq = 0;
+
+    function hasCredentials() {
+        const base = $('baseUrl').value.trim();
+        const user = $('username').value.trim();
+        const pass = $('password').value;
+        return base !== '' && user !== '' && (pass !== '' || activeProfile !== '');
+    }
+
+    function scheduleCompare(delay = 300) {
+        if (compareTimer) clearTimeout(compareTimer);
+        compareTimer = setTimeout(() => { compareTimer = null; runCompare(); }, delay);
+    }
+
     async function runCompare() {
-        if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
-        $('compareBtn').disabled = true;
+        if (!archives.length) { $('compareInfo').textContent = ''; return; }
+        if (!hasCredentials()) {
+            compareSeq++;
+            archives.forEach(a => { a.compareStatus = {}; });
+            renderArchives();
+            $('compareInfo').textContent = 'укажите base URL, логин и пароль (или выберите профиль) — статусы появятся автоматически';
+            return;
+        }
+        const seq = ++compareSeq;
+        $('compareInfo').textContent = 'сравнение с сервером...';
         try {
             const body = {
                 baseUrl: $('baseUrl').value,
@@ -522,29 +564,39 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
             });
+            if (seq !== compareSeq) return;
             if (!res.ok) {
+                $('compareInfo').textContent = '';
                 appendLog('Ошибка сравнения: ' + await errorText(res));
                 return;
             }
             const data = await res.json();
+            if (seq !== compareSeq) return;
             const byUpload = {};
             (data.results || []).forEach(r => {
                 byUpload[r.uploadId] = byUpload[r.uploadId] || {};
-                byUpload[r.uploadId][r.kind + ':' + r.uuid] = r.status;
+                byUpload[r.uploadId][r.kind + ':' + r.uuid] = { status: r.status, details: r.details || [] };
+                if (r.details && r.details.length) {
+                    console.log('compare', r.kind, r.name || r.uuid, r.status, 'fields:', r.details);
+                }
             });
             archives.forEach(a => { a.compareStatus = byUpload[a.preview.uploadId] || {}; });
             renderArchives();
             const c = { NEW: 0, SAME: 0, CHANGED: 0 };
             (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
-            appendLog(`Сравнение с сервером: новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`);
+            $('compareInfo').textContent = `новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`;
         } catch (e) {
-            appendLog('Ошибка запроса сравнения: ' + e);
-        } finally {
-            $('compareBtn').disabled = false;
+            if (seq === compareSeq) {
+                $('compareInfo').textContent = '';
+                appendLog('Ошибка запроса сравнения: ' + e);
+            }
         }
     }
 
-    $('compareBtn').onclick = () => runCompare();
+    // Re-compare when connection fields change.
+    ['baseUrl', 'username', 'password'].forEach(id => {
+        $(id).addEventListener('change', () => scheduleCompare());
+    });
 
     // ---- import ----
     $('importBtn').onclick = async () => {

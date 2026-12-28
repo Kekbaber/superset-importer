@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -59,6 +60,14 @@ class CompareServiceTest {
     @Test
     void dashboardChangedOnChartSize() throws Exception {
         assertTrue(CompareService.dashboardChanged(dashboardArchive(), dashboardServer("Dash", 12)));
+    }
+
+    @Test
+    void reportsChangedFieldNames() throws Exception {
+        assertEquals(List.of("dashboard_title"),
+                CompareService.dashboardChangedFields(dashboardArchive(), dashboardServer("Other", 6)));
+        assertEquals(List.of("position"),
+                CompareService.dashboardChangedFields(dashboardArchive(), dashboardServer("Dash", 12)));
     }
 
     @Test

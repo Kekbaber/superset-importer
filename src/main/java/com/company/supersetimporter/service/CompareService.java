@@ -63,21 +63,35 @@ public class CompareService {
                     Map<String, Object> archive = data.dashboards().get(uuid);
                     Long id = client.findIdByUuid(baseUrl, token, "dashboard", uuid);
                     String status;
+                    List<String> details = new ArrayList<>();
                     if (id == null) {
                         status = "NEW";
                     } else {
                         JsonNode srv = client.getById(baseUrl, token, "dashboard", id);
-                        status = (srv == null || dashboardChanged(archive, srv)) ? "CHANGED" : "SAME";
+                        if (srv == null) {
+                            status = "CHANGED";
+                            details.add("missing");
+                        } else {
+                            details = dashboardChangedFields(archive, srv);
+                            status = details.isEmpty() ? "SAME" : "CHANGED";
+                        }
                     }
-                    results.add(result(spec.uploadId, "dashboard", uuid, dashNames.get(uuid), status));
+                    results.add(result(spec.uploadId, "dashboard", uuid, dashNames.get(uuid), status, details));
                 }
 
                 // charts
                 for (String uuid : sets.charts) {
                     Map<String, Object> archive = data.charts().get(uuid);
                     JsonNode srv = client.getByUuid(baseUrl, token, "chart", uuid);
-                    String status = srv == null ? "NEW" : (chartChanged(archive, srv) ? "CHANGED" : "SAME");
-                    results.add(result(spec.uploadId, "chart", uuid, chartNames.get(uuid), status));
+                    String status;
+                    List<String> details = new ArrayList<>();
+                    if (srv == null) {
+                        status = "NEW";
+                    } else {
+                        details = chartChangedFields(archive, srv);
+                        status = details.isEmpty() ? "SAME" : "CHANGED";
+                    }
+                    results.add(result(spec.uploadId, "chart", uuid, chartNames.get(uuid), status, details));
                 }
 
                 // datasets
@@ -85,13 +99,20 @@ public class CompareService {
                     Map<String, Object> archive = data.datasets().get(uuid);
                     Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
                     String status;
+                    List<String> details = new ArrayList<>();
                     if (id == null) {
                         status = "NEW";
                     } else {
                         JsonNode srv = client.getById(baseUrl, token, "dataset", id);
-                        status = (srv == null || datasetChanged(archive, srv)) ? "CHANGED" : "SAME";
+                        if (srv == null) {
+                            status = "CHANGED";
+                            details.add("missing");
+                        } else {
+                            details = datasetChangedFields(archive, srv);
+                            status = details.isEmpty() ? "SAME" : "CHANGED";
+                        }
                     }
-                    results.add(result(spec.uploadId, "dataset", uuid, datasetNames.get(uuid), status));
+                    results.add(result(spec.uploadId, "dataset", uuid, datasetNames.get(uuid), status, details));
                 }
 
                 // databases
@@ -99,13 +120,20 @@ public class CompareService {
                     Map<String, Object> archive = data.databases().get(uuid);
                     Long id = client.findIdByUuid(baseUrl, token, "database", uuid);
                     String status;
+                    List<String> details = new ArrayList<>();
                     if (id == null) {
                         status = "NEW";
                     } else {
                         JsonNode srv = client.getById(baseUrl, token, "database", id);
-                        status = (srv == null || databaseChanged(archive, srv)) ? "CHANGED" : "SAME";
+                        if (srv == null) {
+                            status = "CHANGED";
+                            details.add("missing");
+                        } else {
+                            details = databaseChangedFields(archive, srv);
+                            status = details.isEmpty() ? "SAME" : "CHANGED";
+                        }
                     }
-                    results.add(result(spec.uploadId, "database", uuid, dbNames.get(uuid), status));
+                    results.add(result(spec.uploadId, "database", uuid, dbNames.get(uuid), status, details));
                 }
             }
             return results;
@@ -117,13 +145,15 @@ public class CompareService {
         }
     }
 
-    private Map<String, Object> result(String uploadId, String kind, String uuid, String name, String status) {
+    private Map<String, Object> result(String uploadId, String kind, String uuid, String name,
+                                       String status, List<String> details) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("uploadId", uploadId);
         m.put("kind", kind);
         m.put("uuid", uuid);
         m.put("name", name);
         m.put("status", status);
+        m.put("details", details == null ? List.of() : details);
         return m;
     }
 
@@ -220,65 +250,98 @@ public class CompareService {
     // Field comparison
     // ---------------------------------------------------------------------
 
-    static boolean dashboardChanged(Map<String, Object> a, JsonNode s) {
+    static List<String> dashboardChangedFields(Map<String, Object> a, JsonNode s) {
+        List<String> changed = new ArrayList<>();
         if (a == null) {
-            return true;
+            changed.add("archive");
+            return changed;
         }
         if (!normStr(a.get("dashboard_title")).equals(normStr(text(s, "dashboard_title")))) {
-            return true;
+            changed.add("dashboard_title");
         }
         if (!normStr(a.get("slug")).equals(normStr(text(s, "slug")))) {
-            return true;
+            changed.add("slug");
         }
         if (normBool(a.get("published")) != normBool(text(s, "published"))) {
-            return true;
+            changed.add("published");
         }
         if (!normStr(a.get("css")).equals(normStr(text(s, "css")))) {
-            return true;
+            changed.add("css");
         }
         if (!canonical(normalizeDashboardMetadata(a.get("metadata")))
                 .equals(canonical(normalizeDashboardMetadata(parseJsonOrRaw(text(s, "json_metadata")))))) {
-            return true;
+            changed.add("metadata");
         }
-        return !normalizePosition(a.get("position"))
-                .equals(normalizePosition(parseJsonOrRaw(text(s, "position_json"))));
+        if (!normalizePosition(a.get("position"))
+                .equals(normalizePosition(parseJsonOrRaw(text(s, "position_json"))))) {
+            changed.add("position");
+        }
+        return changed;
     }
 
-    static boolean chartChanged(Map<String, Object> a, JsonNode s) {
+    static boolean dashboardChanged(Map<String, Object> a, JsonNode s) {
+        return !dashboardChangedFields(a, s).isEmpty();
+    }
+
+    static List<String> chartChangedFields(Map<String, Object> a, JsonNode s) {
+        List<String> changed = new ArrayList<>();
         if (a == null) {
-            return true;
+            changed.add("archive");
+            return changed;
         }
         if (!normStr(a.get("slice_name")).equals(normStr(text(s, "slice_name")))) {
-            return true;
+            changed.add("slice_name");
         }
         if (!normStr(a.get("viz_type")).equals(normStr(text(s, "viz_type")))) {
-            return true;
+            changed.add("viz_type");
         }
         if (!normStr(a.get("description")).equals(normStr(text(s, "description")))) {
-            return true;
+            changed.add("description");
         }
         Object aParams = stripParams(a.get("params"));
         Object sParams = stripParams(parseJsonOrRaw(text(s, "params")));
-        return !canonical(aParams).equals(canonical(sParams));
+        if (!canonical(aParams).equals(canonical(sParams))) {
+            changed.add("params");
+        }
+        return changed;
     }
 
-    static boolean datasetChanged(Map<String, Object> a, JsonNode s) {
+    static boolean chartChanged(Map<String, Object> a, JsonNode s) {
+        return !chartChangedFields(a, s).isEmpty();
+    }
+
+    static List<String> datasetChangedFields(Map<String, Object> a, JsonNode s) {
+        List<String> changed = new ArrayList<>();
         if (a == null) {
-            return true;
+            changed.add("archive");
+            return changed;
         }
         for (String f : List.of("table_name", "schema", "catalog", "sql", "main_dttm_col", "description")) {
             if (!normStr(a.get(f)).equals(normStr(text(s, f)))) {
-                return true;
+                changed.add(f);
             }
         }
-        return false;
+        return changed;
+    }
+
+    static boolean datasetChanged(Map<String, Object> a, JsonNode s) {
+        return !datasetChangedFields(a, s).isEmpty();
+    }
+
+    static List<String> databaseChangedFields(Map<String, Object> a, JsonNode s) {
+        List<String> changed = new ArrayList<>();
+        if (a == null) {
+            changed.add("archive");
+            return changed;
+        }
+        if (!normStr(a.get("database_name")).equals(normStr(text(s, "database_name")))) {
+            changed.add("database_name");
+        }
+        return changed;
     }
 
     static boolean databaseChanged(Map<String, Object> a, JsonNode s) {
-        if (a == null) {
-            return true;
-        }
-        return !normStr(a.get("database_name")).equals(normStr(text(s, "database_name")));
+        return !databaseChangedFields(a, s).isEmpty();
     }
 
     // ---------------------------------------------------------------------
