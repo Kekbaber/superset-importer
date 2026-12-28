@@ -1,0 +1,124 @@
+package com.company.supersetimporter.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CompareServiceTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static Map<String, Object> dashboardArchive() {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("b", 2);
+        meta.put("a", 1);
+        Map<String, Object> position = new LinkedHashMap<>();
+        Map<String, Object> chart = new LinkedHashMap<>();
+        chart.put("type", "CHART");
+        chart.put("parents", List.of("ROOT_ID", "GRID_ID"));
+        chart.put("meta", Map.of("width", 6, "height", 85, "chartId", 999, "uuid", "c1"));
+        position.put("CHART-1", chart);
+
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("dashboard_title", "Dash");
+        d.put("slug", null);
+        d.put("published", false);
+        d.put("css", "");
+        d.put("metadata", meta);
+        d.put("position", position);
+        return d;
+    }
+
+    private static JsonNode dashboardServer(String title, int width) throws Exception {
+        String pos = "{\"CHART-1\":{\"type\":\"CHART\",\"parents\":[\"ROOT_ID\",\"GRID_ID\"],"
+                + "\"meta\":{\"width\":" + width + ",\"height\":85,\"chartId\":1}}}";
+        String json = "{\"dashboard_title\":\"" + title + "\",\"slug\":null,\"published\":false,\"css\":\"\","
+                + "\"json_metadata\":\"{\\\"a\\\":1,\\\"b\\\":2}\","
+                + "\"position_json\":" + MAPPER.writeValueAsString(pos) + "}";
+        return MAPPER.readTree(json);
+    }
+
+    @Test
+    void dashboardSameWhenOnlyVolatileIdsDiffer() throws Exception {
+        assertFalse(CompareService.dashboardChanged(dashboardArchive(), dashboardServer("Dash", 6)));
+    }
+
+    @Test
+    void dashboardChangedOnTitle() throws Exception {
+        assertTrue(CompareService.dashboardChanged(dashboardArchive(), dashboardServer("Other", 6)));
+    }
+
+    @Test
+    void dashboardChangedOnChartSize() throws Exception {
+        assertTrue(CompareService.dashboardChanged(dashboardArchive(), dashboardServer("Dash", 12)));
+    }
+
+    @Test
+    void chartIgnoresVolatileParams() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("slice_name", "C");
+        archive.put("viz_type", "table");
+        archive.put("description", null);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("slice_id", 10);
+        params.put("datasource", "10__table");
+        params.put("dashboards", List.of(5));
+        params.put("row_limit", 1000);
+        archive.put("params", params);
+
+        JsonNode server = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\",\"description\":null,"
+                + "\"params\":\"{\\\"slice_id\\\":99,\\\"datasource\\\":\\\"99__table\\\","
+                + "\\\"dashboards\\\":[7],\\\"row_limit\\\":1000}\"}");
+
+        assertFalse(CompareService.chartChanged(archive, server));
+
+        JsonNode serverChanged = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\",\"description\":null,"
+                + "\"params\":\"{\\\"row_limit\\\":500}\"}");
+        assertTrue(CompareService.chartChanged(archive, serverChanged));
+    }
+
+    @Test
+    void datasetAndDatabaseCompare() throws Exception {
+        Map<String, Object> ds = new LinkedHashMap<>();
+        ds.put("table_name", "t");
+        ds.put("schema", null);
+        ds.put("catalog", "cat");
+        ds.put("sql", "select 1");
+        ds.put("main_dttm_col", null);
+        ds.put("description", null);
+        JsonNode dsServer = MAPPER.readTree("{\"table_name\":\"t\",\"schema\":null,\"catalog\":\"cat\","
+                + "\"sql\":\"select 1\",\"main_dttm_col\":null,\"description\":null}");
+        assertFalse(CompareService.datasetChanged(ds, dsServer));
+        JsonNode dsChanged = MAPPER.readTree("{\"table_name\":\"t\",\"schema\":null,\"catalog\":\"cat\","
+                + "\"sql\":\"select 2\",\"main_dttm_col\":null,\"description\":null}");
+        assertTrue(CompareService.datasetChanged(ds, dsChanged));
+
+        Map<String, Object> db = Map.of("database_name", "mydb");
+        assertFalse(CompareService.databaseChanged(db, MAPPER.readTree("{\"database_name\":\"mydb\"}")));
+        assertTrue(CompareService.databaseChanged(db, MAPPER.readTree("{\"database_name\":\"other\"}")));
+    }
+
+    @Test
+    void canonicalIsKeyOrderIndependent() {
+        Map<String, Object> m1 = new LinkedHashMap<>();
+        m1.put("b", List.of(1, 2));
+        m1.put("a", 1.0);
+        Map<String, Object> m2 = new LinkedHashMap<>();
+        m2.put("a", 1);
+        m2.put("b", List.of(1, 2));
+        assertEqualsCanonical(m1, m2);
+        assertNotEquals(CompareService.canonical(m1), CompareService.canonical(Map.of("a", 2)));
+    }
+
+    private static void assertEqualsCanonical(Object a, Object b) {
+        org.junit.jupiter.api.Assertions.assertEquals(CompareService.canonical(a), CompareService.canonical(b));
+    }
+}

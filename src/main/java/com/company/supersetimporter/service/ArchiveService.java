@@ -107,8 +107,12 @@ public class ArchiveService {
             throw new RuntimeException("cannot store upload: " + e.getMessage(), e);
         }
 
+        return toPreview(uploadId, name, bytes.length, parsed);
+    }
+
+    private ArchivePreview toPreview(String uploadId, String fileName, long size, Parsed parsed) {
         return new ArchivePreview(
-                uploadId, name, bytes.length,
+                uploadId, fileName, size,
                 parsed.metadataVersion, parsed.metadataType,
                 parsed.dashboards.stream().map(d -> new ArchivePreview.DashboardInfo(
                         d.uuid, d.title, d.slug, d.chartUuids.size(), d.chartUuids)).toList(),
@@ -118,6 +122,29 @@ public class ArchiveService {
                         d.uuid, d.tableName, d.schema, d.catalog, d.databaseUuid)).toList(),
                 parsed.databases.values().stream().map(d -> new ArchivePreview.DatabaseInfo(
                         d.uuid, d.name)).toList());
+    }
+
+    /** Parsed archive: preview plus raw YAML maps keyed by uuid (for comparison with the server). */
+    public record ArchiveData(
+            ArchivePreview preview,
+            Map<String, Map<String, Object>> dashboards,
+            Map<String, Map<String, Object>> charts,
+            Map<String, Map<String, Object>> datasets,
+            Map<String, Map<String, Object>> databases) {
+    }
+
+    public ArchiveData analyze(String uploadId) {
+        Uploaded up = loadUpload(uploadId);
+        byte[] bytes = up.bytes();
+        Parsed parsed;
+        try {
+            parsed = parse(bytes);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("cannot parse archive: " + e.getMessage());
+        }
+        ArchivePreview preview = toPreview(uploadId, up.fileName(), bytes.length, parsed);
+        return new ArchiveData(preview, parsed.rawDashboards, parsed.rawCharts,
+                parsed.rawDatasets, parsed.rawDatabases);
     }
 
     public record Uploaded(String uploadId, String fileName, byte[] bytes) {
@@ -306,6 +333,10 @@ public class ArchiveService {
         final Map<String, ChartRaw> charts = new LinkedHashMap<>();
         final Map<String, DatasetRaw> datasets = new LinkedHashMap<>();
         final Map<String, DatabaseRaw> databases = new LinkedHashMap<>();
+        final Map<String, Map<String, Object>> rawDashboards = new LinkedHashMap<>();
+        final Map<String, Map<String, Object>> rawCharts = new LinkedHashMap<>();
+        final Map<String, Map<String, Object>> rawDatasets = new LinkedHashMap<>();
+        final Map<String, Map<String, Object>> rawDatabases = new LinkedHashMap<>();
     }
 
     private record DashboardRaw(String uuid, String title, String slug, List<String> chartUuids) {
@@ -383,20 +414,32 @@ public class ArchiveService {
             p.dashboards.add(new DashboardRaw(uuid, str(m.get("dashboard_title")),
                     str(m.get("slug")), chartUuids));
             p.rawByFile.put(rel, new RawUuid(uuid));
+            if (uuid != null) {
+                p.rawDashboards.put(uuid, m);
+            }
         } else if (rel.startsWith("charts/")) {
             String uuid = str(m.get("uuid"));
             p.charts.put(uuid, new ChartRaw(uuid, str(m.get("slice_name")),
                     str(m.get("viz_type")), str(m.get("dataset_uuid"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
+            if (uuid != null) {
+                p.rawCharts.put(uuid, m);
+            }
         } else if (rel.startsWith("datasets/")) {
             String uuid = str(m.get("uuid"));
             p.datasets.put(uuid, new DatasetRaw(uuid, str(m.get("table_name")),
                     str(m.get("schema")), str(m.get("catalog")), str(m.get("database_uuid"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
+            if (uuid != null) {
+                p.rawDatasets.put(uuid, m);
+            }
         } else if (rel.startsWith("databases/")) {
             String uuid = str(m.get("uuid"));
             p.databases.put(uuid, new DatabaseRaw(uuid, str(m.get("database_name"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
+            if (uuid != null) {
+                p.rawDatabases.put(uuid, m);
+            }
         }
     }
 

@@ -1,0 +1,443 @@
+package com.company.supersetimporter.service;
+
+import com.company.supersetimporter.model.ArchivePreview;
+import com.company.supersetimporter.model.ImportRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Compares archive entities with the current state on the target Superset and
+ * returns only a status per entity: NEW, SAME or CHANGED.
+ */
+@Service
+public class CompareService {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Set<String> VOLATILE_CHART_PARAM_KEYS = Set.of("slice_id", "datasource", "dashboards");
+
+    private final ArchiveService archiveService;
+
+    public CompareService(ArchiveService archiveService) {
+        this.archiveService = archiveService;
+    }
+
+    public List<Map<String, Object>> compare(String baseUrl, String username, String password,
+                                             List<ImportRequest.ArchiveSpec> specs) {
+        try {
+            SupersetClient client = new SupersetClient();
+            String token = client.login(baseUrl, username, password);
+            List<Map<String, Object>> results = new ArrayList<>();
+
+            for (ImportRequest.ArchiveSpec spec : specs) {
+                if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                    throw new IllegalArgumentException("uploadId is required for every archive");
+                }
+                String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+                boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
+                ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
+                ArchivePreview p = data.preview();
+                Sets sets = resolve(p, endpoint, removeDb, spec.selection);
+
+                Map<String, String> chartNames = new LinkedHashMap<>();
+                p.charts().forEach(c -> chartNames.put(c.uuid(), c.name()));
+                Map<String, String> datasetNames = new LinkedHashMap<>();
+                p.datasets().forEach(d -> datasetNames.put(d.uuid(), d.tableName()));
+                Map<String, String> dbNames = new LinkedHashMap<>();
+                p.databases().forEach(d -> dbNames.put(d.uuid(), d.name()));
+                Map<String, String> dashNames = new LinkedHashMap<>();
+                p.dashboards().forEach(d -> dashNames.put(d.uuid(), d.title()));
+
+                // dashboards
+                for (String uuid : sets.dashboards) {
+                    Map<String, Object> archive = data.dashboards().get(uuid);
+                    Long id = client.findIdByUuid(baseUrl, token, "dashboard", uuid);
+                    String status;
+                    if (id == null) {
+                        status = "NEW";
+                    } else {
+                        JsonNode srv = client.getById(baseUrl, token, "dashboard", id);
+                        status = (srv == null || dashboardChanged(archive, srv)) ? "CHANGED" : "SAME";
+                    }
+                    results.add(result(spec.uploadId, "dashboard", uuid, dashNames.get(uuid), status));
+                }
+
+                // charts
+                for (String uuid : sets.charts) {
+                    Map<String, Object> archive = data.charts().get(uuid);
+                    JsonNode srv = client.getByUuid(baseUrl, token, "chart", uuid);
+                    String status = srv == null ? "NEW" : (chartChanged(archive, srv) ? "CHANGED" : "SAME");
+                    results.add(result(spec.uploadId, "chart", uuid, chartNames.get(uuid), status));
+                }
+
+                // datasets
+                for (String uuid : sets.datasets) {
+                    Map<String, Object> archive = data.datasets().get(uuid);
+                    Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
+                    String status;
+                    if (id == null) {
+                        status = "NEW";
+                    } else {
+                        JsonNode srv = client.getById(baseUrl, token, "dataset", id);
+                        status = (srv == null || datasetChanged(archive, srv)) ? "CHANGED" : "SAME";
+                    }
+                    results.add(result(spec.uploadId, "dataset", uuid, datasetNames.get(uuid), status));
+                }
+
+                // databases
+                for (String uuid : sets.databases) {
+                    Map<String, Object> archive = data.databases().get(uuid);
+                    Long id = client.findIdByUuid(baseUrl, token, "database", uuid);
+                    String status;
+                    if (id == null) {
+                        status = "NEW";
+                    } else {
+                        JsonNode srv = client.getById(baseUrl, token, "database", id);
+                        status = (srv == null || databaseChanged(archive, srv)) ? "CHANGED" : "SAME";
+                    }
+                    results.add(result(spec.uploadId, "database", uuid, dbNames.get(uuid), status));
+                }
+            }
+            return results;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("compare failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
+
+    private Map<String, Object> result(String uploadId, String kind, String uuid, String name, String status) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("uploadId", uploadId);
+        m.put("kind", kind);
+        m.put("uuid", uuid);
+        m.put("name", name);
+        m.put("status", status);
+        return m;
+    }
+
+    // ---------------------------------------------------------------------
+    // Selection closure (same rules as ArchiveService.buildFiltered)
+    // ---------------------------------------------------------------------
+
+    private record Sets(Set<String> dashboards, Set<String> charts, Set<String> datasets, Set<String> databases) {
+    }
+
+    private Sets resolve(ArchivePreview p, String endpoint, boolean removeDb,
+                         ImportRequest.Selection selection) {
+        Set<String> selDash = new HashSet<>();
+        Set<String> selChart = new HashSet<>();
+        Set<String> selDataset = new HashSet<>();
+        Set<String> selDb = new HashSet<>();
+        if (selection != null) {
+            if (selection.dashboards != null) selDash.addAll(selection.dashboards);
+            if (selection.charts != null) selChart.addAll(selection.charts);
+            if (selection.datasets != null) selDataset.addAll(selection.datasets);
+            if (selection.databases != null) selDb.addAll(selection.databases);
+        }
+        boolean skipDb = "assets".equals(endpoint) && removeDb;
+        if (skipDb) {
+            selDb.clear();
+        }
+        switch (endpoint) {
+            case "dashboard" -> {
+                selChart.clear();
+                selDataset.clear();
+                selDb.clear();
+            }
+            case "chart" -> {
+                selDash.clear();
+                selDataset.clear();
+                selDb.clear();
+            }
+            case "dataset" -> {
+                selDash.clear();
+                selChart.clear();
+                selDb.clear();
+            }
+            case "database" -> {
+                selDash.clear();
+                selChart.clear();
+                selDataset.clear();
+            }
+            default -> {
+            }
+        }
+
+        Set<String> chartUuids = new HashSet<>();
+        p.charts().forEach(c -> chartUuids.add(c.uuid()));
+        Set<String> datasetUuids = new HashSet<>();
+        p.datasets().forEach(d -> datasetUuids.add(d.uuid()));
+        Set<String> dbUuids = new HashSet<>();
+        p.databases().forEach(d -> dbUuids.add(d.uuid()));
+        Map<String, String> chartDataset = new LinkedHashMap<>();
+        p.charts().forEach(c -> chartDataset.put(c.uuid(), c.datasetUuid()));
+        Map<String, String> datasetDb = new LinkedHashMap<>();
+        p.datasets().forEach(d -> datasetDb.put(d.uuid(), d.databaseUuid()));
+
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (ArchivePreview.DashboardInfo d : p.dashboards()) {
+                if (selDash.contains(d.uuid())) {
+                    for (String cu : d.chartUuids()) {
+                        if (chartUuids.contains(cu) && selChart.add(cu)) {
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            for (String cu : new ArrayList<>(selChart)) {
+                String ds = chartDataset.get(cu);
+                if (ds != null && datasetUuids.contains(ds) && selDataset.add(ds)) {
+                    changed = true;
+                }
+            }
+            if (!skipDb) {
+                for (String dsu : new ArrayList<>(selDataset)) {
+                    String db = datasetDb.get(dsu);
+                    if (db != null && dbUuids.contains(db) && selDb.add(db)) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return new Sets(selDash, selChart, selDataset, selDb);
+    }
+
+    // ---------------------------------------------------------------------
+    // Field comparison
+    // ---------------------------------------------------------------------
+
+    static boolean dashboardChanged(Map<String, Object> a, JsonNode s) {
+        if (a == null) {
+            return true;
+        }
+        if (!normStr(a.get("dashboard_title")).equals(normStr(text(s, "dashboard_title")))) {
+            return true;
+        }
+        if (!normStr(a.get("slug")).equals(normStr(text(s, "slug")))) {
+            return true;
+        }
+        if (normBool(a.get("published")) != normBool(text(s, "published"))) {
+            return true;
+        }
+        if (!normStr(a.get("css")).equals(normStr(text(s, "css")))) {
+            return true;
+        }
+        if (!canonical(normalizeDashboardMetadata(a.get("metadata")))
+                .equals(canonical(normalizeDashboardMetadata(parseJsonOrRaw(text(s, "json_metadata")))))) {
+            return true;
+        }
+        return !normalizePosition(a.get("position"))
+                .equals(normalizePosition(parseJsonOrRaw(text(s, "position_json"))));
+    }
+
+    static boolean chartChanged(Map<String, Object> a, JsonNode s) {
+        if (a == null) {
+            return true;
+        }
+        if (!normStr(a.get("slice_name")).equals(normStr(text(s, "slice_name")))) {
+            return true;
+        }
+        if (!normStr(a.get("viz_type")).equals(normStr(text(s, "viz_type")))) {
+            return true;
+        }
+        if (!normStr(a.get("description")).equals(normStr(text(s, "description")))) {
+            return true;
+        }
+        Object aParams = stripParams(a.get("params"));
+        Object sParams = stripParams(parseJsonOrRaw(text(s, "params")));
+        return !canonical(aParams).equals(canonical(sParams));
+    }
+
+    static boolean datasetChanged(Map<String, Object> a, JsonNode s) {
+        if (a == null) {
+            return true;
+        }
+        for (String f : List.of("table_name", "schema", "catalog", "sql", "main_dttm_col", "description")) {
+            if (!normStr(a.get(f)).equals(normStr(text(s, f)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean databaseChanged(Map<String, Object> a, JsonNode s) {
+        if (a == null) {
+            return true;
+        }
+        return !normStr(a.get("database_name")).equals(normStr(text(s, "database_name")));
+    }
+
+    // ---------------------------------------------------------------------
+    // Normalization helpers
+    // ---------------------------------------------------------------------
+
+    private static String text(JsonNode n, String field) {
+        if (n == null || !n.has(field) || n.get(field).isNull()) {
+            return null;
+        }
+        JsonNode v = n.get(field);
+        return v.isTextual() ? v.asText() : v.toString();
+    }
+
+    private static String normStr(Object o) {
+        return o == null ? "" : String.valueOf(o);
+    }
+
+    private static boolean normBool(Object o) {
+        if (o == null) {
+            return false;
+        }
+        if (o instanceof Boolean b) {
+            return b;
+        }
+        return "true".equalsIgnoreCase(String.valueOf(o).trim());
+    }
+
+    private static Object parseJsonOrRaw(String s) {
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        try {
+            return MAPPER.readValue(s, Object.class);
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    private static Object stripParams(Object params) {
+        if (!(params instanceof Map<?, ?> m)) {
+            return params;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            String key = String.valueOf(e.getKey());
+            if (!VOLATILE_CHART_PARAM_KEYS.contains(key) && !isEffectivelyEmpty(e.getValue())) {
+                copy.put(key, e.getValue());
+            }
+        }
+        return copy;
+    }
+
+    private static Object normalizeDashboardMetadata(Object metadata) {
+        if (!(metadata instanceof Map<?, ?> m)) {
+            return metadata;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            if (!isEffectivelyEmpty(e.getValue())) {
+                copy.put(String.valueOf(e.getKey()), e.getValue());
+            }
+        }
+        return copy;
+    }
+
+    /**
+     * Empty/default-like values are ignored in comparisons: Superset adds or
+     * drops defaults on import/export (e.g. annotation_layers: [], default_filters: "{}").
+     */
+    private static boolean isEffectivelyEmpty(Object v) {
+        if (v == null) {
+            return true;
+        }
+        if (v instanceof CharSequence cs) {
+            String s = cs.toString().trim();
+            return s.isEmpty() || s.equals("{}") || s.equals("[]");
+        }
+        if (v instanceof Map<?, ?> m) {
+            return m.isEmpty();
+        }
+        if (v instanceof java.util.Collection<?> c) {
+            return c.isEmpty();
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    static String normalizePosition(Object position) {
+        if (!(position instanceof Map<?, ?> pm)) {
+            return canonical(position);
+        }
+        Map<String, String> out = new TreeMap<>();
+        for (Map.Entry<?, ?> e : pm.entrySet()) {
+            if (!(e.getValue() instanceof Map<?, ?> node)) {
+                continue;
+            }
+            if (!"CHART".equals(node.get("type"))) {
+                continue;
+            }
+            Map<?, ?> meta = node.get("meta") instanceof Map<?, ?> mm ? mm : Map.of();
+            Object width = meta.get("width");
+            Object height = meta.get("height");
+            Object parents = node.get("parents");
+            out.put(String.valueOf(e.getKey()),
+                    canonical(Arrays.asList(width, height, parents)));
+        }
+        return out.toString();
+    }
+
+    /** Deterministic JSON-like canonical representation (sorted keys). */
+    static String canonical(Object o) {
+        if (o == null) {
+            return "null";
+        }
+        if (o instanceof Map<?, ?> m) {
+            TreeMap<String, String> sorted = new TreeMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                sorted.put(String.valueOf(e.getKey()), canonical(e.getValue()));
+            }
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            for (Map.Entry<String, String> e : sorted.entrySet()) {
+                if (!first) {
+                    sb.append(",");
+                }
+                first = false;
+                sb.append(quote(e.getKey())).append(":").append(e.getValue());
+            }
+            return sb.append("}").toString();
+        }
+        if (o instanceof List<?> l) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < l.size(); i++) {
+                if (i > 0) {
+                    sb.append(",");
+                }
+                sb.append(canonical(l.get(i)));
+            }
+            return sb.append("]").toString();
+        }
+        if (o instanceof Boolean b) {
+            return b.toString();
+        }
+        if (o instanceof Number n) {
+            try {
+                return new BigDecimal(n.toString()).stripTrailingZeros().toPlainString();
+            } catch (Exception e) {
+                return n.toString();
+            }
+        }
+        return quote(String.valueOf(o));
+    }
+
+    private static String quote(String s) {
+        try {
+            return MAPPER.writeValueAsString(s);
+        } catch (Exception e) {
+            return "\"" + s.replace("\"", "\\\"") + "\"";
+        }
+    }
+}

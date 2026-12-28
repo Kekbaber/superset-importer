@@ -185,6 +185,68 @@ public class SupersetClient {
         return out.toByteArray();
     }
 
+    // ---------------------------------------------------------------------
+    // Read-only helpers (used for "compare with server")
+    // ---------------------------------------------------------------------
+
+    private JsonNode getJson(String baseUrl, String token, String pathAndQuery,
+                             boolean allowNotFound) throws Exception {
+        HttpResponse<String> resp = http.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(base(baseUrl) + pathAndQuery))
+                        .header("Authorization", "Bearer " + token)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() == 404 && allowNotFound) {
+            return null;
+        }
+        if (resp.statusCode() != 200) {
+            throw new RuntimeException("GET " + pathAndQuery + " failed ("
+                    + resp.statusCode() + "): " + resp.body());
+        }
+        return MAPPER.readTree(resp.body());
+    }
+
+    private static JsonNode unwrap(JsonNode root) {
+        if (root != null && root.isObject() && root.has("result")) {
+            return root.get("result");
+        }
+        return root;
+    }
+
+    /** Find numeric id of an entity by uuid using the list endpoint filter. */
+    public Long findIdByUuid(String baseUrl, String token, String resource, String uuid) throws Exception {
+        String q = "(filters:!((col:uuid,opr:eq,value:'" + uuid + "')))";
+        String path = "/api/v1/" + resource + "/?q="
+                + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
+        JsonNode root = getJson(baseUrl, token, path, false);
+        if (root == null) {
+            return null;
+        }
+        JsonNode ids = root.path("ids");
+        if (ids.isArray() && !ids.isEmpty()) {
+            return ids.get(0).asLong();
+        }
+        JsonNode result = root.path("result");
+        if (result.isArray() && !result.isEmpty()) {
+            return result.get(0).path("id").asLong();
+        }
+        return null;
+    }
+
+    /** GET item by numeric id, returning the inner {@code result} object (or null on 404). */
+    public JsonNode getById(String baseUrl, String token, String resource, long id) throws Exception {
+        JsonNode root = getJson(baseUrl, token, "/api/v1/" + resource + "/" + id, true);
+        return root == null ? null : unwrap(root);
+    }
+
+    /** GET item by uuid for resources that support it (charts), or null on 404. */
+    public JsonNode getByUuid(String baseUrl, String token, String resource, String uuid) throws Exception {
+        JsonNode root = getJson(baseUrl, token, "/api/v1/" + resource + "/" + uuid, true);
+        return root == null ? null : unwrap(root);
+    }
+
     private static String base(String baseUrl) {
         String b = baseUrl == null ? "" : baseUrl.trim();
         if (b.endsWith("/")) {

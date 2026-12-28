@@ -44,6 +44,13 @@
         .tree-item .sub { color:var(--muted); font-size:11px; }
         .tree-item label { min-width:0; color:var(--text); display:block; }
         .opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+        .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-top:4px; flex:0 0 auto; }
+        .dot-NEW { background:#1d8a4f; } .dot-SAME { background:#b8bec8; } .dot-CHANGED { background:#f08c00; }
+        .tree-item.st-NEW { background:#eef8f1; }
+        .tree-item.st-CHANGED { background:#fff6e8; }
+        .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); align-items:center; margin-left:auto; }
+        .legend span { display:inline-flex; align-items:center; gap:5px; }
+        .legend .dot { margin-top:0; }
     </style>
 </head>
 <body>
@@ -82,6 +89,14 @@
             <label>Архивы</label>
             <input type="file" id="fileInput" multiple accept=".zip">
             <button id="clearBtn">Очистить</button>
+        </div>
+        <div class="row">
+            <button id="compareBtn">Сравнить с сервером</button>
+            <span class="legend">
+                <span><i class="dot dot-NEW"></i> новый</span>
+                <span><i class="dot dot-SAME"></i> совпадает</span>
+                <span><i class="dot dot-CHANGED"></i> изменится</span>
+            </span>
         </div>
         <div class="hint" id="analyzeHint"></div>
     </div>
@@ -125,6 +140,11 @@
         charts: 'Чарты',
         datasets: 'Датасеты',
         databases: 'Базы данных'
+    };
+    const STATUS_TITLES = {
+        NEW: 'Новый — будет создан',
+        SAME: 'Совпадает с сервером',
+        CHANGED: 'Изменится — будет перезаписан'
     };
 
     function csrfToken() {
@@ -222,6 +242,7 @@
             removeDb: true,
             syncColumns: false,
             syncMetrics: false,
+            compareStatus: {},
             selection: { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() }
         };
         applyEndpointDefaults(a);
@@ -365,7 +386,11 @@
                 if (!items.length) continue;
                 const rows = items.map(item => {
                     const checked = a.selection[kind].has(item.uuid) ? ' checked' : '';
-                    return `<div class="tree-item">
+                    const st = a.compareStatus[kind + ':' + item.uuid];
+                    const stClass = st ? ' st-' + st : '';
+                    const stTitle = st ? STATUS_TITLES[st] || '' : '';
+                    const dot = st ? `<span class="dot dot-${esc(st)}"></span>` : '';
+                    return `<div class="tree-item${stClass}" title="${esc(stTitle)}">${dot}
                         <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
                         <label><span>${esc(itemLabel(kind, item))}</span>
                         <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
@@ -405,10 +430,12 @@
         const role = e.target.dataset.role;
         if (role === 'endpoint') {
             a.endpoint = e.target.value;
+            a.compareStatus = {};
             applyEndpointDefaults(a);
             renderArchives();
         } else if (role === 'removeDb') {
             a.removeDb = e.target.checked;
+            a.compareStatus = {};
             if (a.removeDb) a.selection.databases.clear();
             addDependencies(a);
             renderArchives();
@@ -419,6 +446,7 @@
         } else if (role === 'item') {
             const kind = e.target.dataset.kind;
             const uuid = e.target.dataset.uuid;
+            a.compareStatus = {};
             if (e.target.checked) {
                 a.selection[kind].add(uuid);
                 addDependencies(a);
@@ -461,6 +489,63 @@
 
     $('clearBtn').onclick = () => { archives = []; renderArchives(); };
 
+    // ---- import / compare payload ----
+    function archivesPayload() {
+        return archives.map(a => ({
+            uploadId: a.preview.uploadId,
+            endpoint: a.endpoint,
+            removeDb: a.endpoint === 'assets' ? a.removeDb : false,
+            syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
+            syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
+            selection: {
+                dashboards: [...a.selection.dashboards],
+                charts: [...a.selection.charts],
+                datasets: [...a.selection.datasets],
+                databases: [...a.selection.databases]
+            }
+        }));
+    }
+
+    async function runCompare() {
+        if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
+        $('compareBtn').disabled = true;
+        try {
+            const body = {
+                baseUrl: $('baseUrl').value,
+                username: $('username').value,
+                password: $('password').value,
+                profile: activeProfile || null,
+                archives: archivesPayload()
+            };
+            const res = await api('/api/archives/compare', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (!res.ok) {
+                appendLog('Ошибка сравнения: ' + await errorText(res));
+                return;
+            }
+            const data = await res.json();
+            const byUpload = {};
+            (data.results || []).forEach(r => {
+                byUpload[r.uploadId] = byUpload[r.uploadId] || {};
+                byUpload[r.uploadId][r.kind + ':' + r.uuid] = r.status;
+            });
+            archives.forEach(a => { a.compareStatus = byUpload[a.preview.uploadId] || {}; });
+            renderArchives();
+            const c = { NEW: 0, SAME: 0, CHANGED: 0 };
+            (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
+            appendLog(`Сравнение с сервером: новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`);
+        } catch (e) {
+            appendLog('Ошибка запроса сравнения: ' + e);
+        } finally {
+            $('compareBtn').disabled = false;
+        }
+    }
+
+    $('compareBtn').onclick = () => runCompare();
+
     // ---- import ----
     $('importBtn').onclick = async () => {
         if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
@@ -469,19 +554,7 @@
             username: $('username').value,
             password: $('password').value,
             profile: activeProfile || null,
-            archives: archives.map(a => ({
-                uploadId: a.preview.uploadId,
-                endpoint: a.endpoint,
-                removeDb: a.endpoint === 'assets' ? a.removeDb : false,
-                syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
-                syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
-                selection: {
-                    dashboards: [...a.selection.dashboards],
-                    charts: [...a.selection.charts],
-                    datasets: [...a.selection.datasets],
-                    databases: [...a.selection.databases]
-                }
-            }))
+            archives: archivesPayload()
         };
 
         $('importBtn').disabled = true;
@@ -541,6 +614,7 @@
             } else {
                 $('importBtn').disabled = false;
                 loadHistory();
+                if (archives.length) runCompare();
             }
         }
         tick();

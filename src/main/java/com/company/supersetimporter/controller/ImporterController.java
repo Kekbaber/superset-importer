@@ -1,9 +1,11 @@
 package com.company.supersetimporter.controller;
 
 import com.company.supersetimporter.model.ArchivePreview;
+import com.company.supersetimporter.model.CompareRequest;
 import com.company.supersetimporter.model.ImportRequest;
 import com.company.supersetimporter.model.Profile;
 import com.company.supersetimporter.service.ArchiveService;
+import com.company.supersetimporter.service.CompareService;
 import com.company.supersetimporter.service.ImportQueueService;
 import com.company.supersetimporter.service.ProfileStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,16 +35,18 @@ public class ImporterController {
     private final ProfileStore profileStore;
     private final ImportQueueService queue;
     private final ArchiveService archiveService;
+    private final CompareService compareService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${app.version:dev}")
     private String version;
 
     public ImporterController(ProfileStore profileStore, ImportQueueService queue,
-                              ArchiveService archiveService) {
+                              ArchiveService archiveService, CompareService compareService) {
         this.profileStore = profileStore;
         this.queue = queue;
         this.archiveService = archiveService;
+        this.compareService = compareService;
     }
 
     @GetMapping("/api/version")
@@ -76,6 +80,45 @@ public class ImporterController {
         return archiveService.storeAndPreview(files);
     }
 
+    @PostMapping("/api/archives/compare")
+    public Map<String, Object> compare(@RequestBody CompareRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        String baseUrl = req.baseUrl == null ? "" : req.baseUrl.trim();
+        String username = req.username == null ? "" : req.username;
+        if (baseUrl.isBlank()) {
+            throw new IllegalArgumentException("base URL is required");
+        }
+        if (username.isBlank()) {
+            throw new IllegalArgumentException("username is required");
+        }
+        String password = resolvePassword(req.password, req.profile);
+        if (req.archives == null || req.archives.isEmpty()) {
+            throw new IllegalArgumentException("no archives selected");
+        }
+        List<Map<String, Object>> results = compareService.compare(baseUrl, username, password, req.archives);
+        return Map.of("results", results);
+    }
+
+    private String resolvePassword(String password, String profile) {
+        if (password != null && !password.isEmpty()) {
+            return password;
+        }
+        if (profile == null || profile.isBlank()) {
+            throw new IllegalArgumentException("password is required (or select a saved profile)");
+        }
+        Profile saved = profileStore.get(profile);
+        if (saved == null) {
+            throw new IllegalArgumentException("profile not found: " + profile);
+        }
+        String effective = saved.getPassword();
+        if (effective == null || effective.isEmpty()) {
+            throw new IllegalArgumentException("profile has no password: " + profile);
+        }
+        return effective;
+    }
+
     // ---- import queue ----
 
     @PostMapping("/api/import")
@@ -92,20 +135,7 @@ public class ImporterController {
             throw new IllegalArgumentException("username is required");
         }
 
-        String effectivePassword = req.password;
-        if (effectivePassword == null || effectivePassword.isEmpty()) {
-            if (req.profile == null || req.profile.isBlank()) {
-                throw new IllegalArgumentException("password is required (or select a saved profile)");
-            }
-            Profile saved = profileStore.get(req.profile);
-            if (saved == null) {
-                throw new IllegalArgumentException("profile not found: " + req.profile);
-            }
-            effectivePassword = saved.getPassword();
-            if (effectivePassword == null || effectivePassword.isEmpty()) {
-                throw new IllegalArgumentException("profile has no password: " + req.profile);
-            }
-        }
+        String effectivePassword = resolvePassword(req.password, req.profile);
 
         if (req.archives == null || req.archives.isEmpty()) {
             throw new IllegalArgumentException("no archives selected");
