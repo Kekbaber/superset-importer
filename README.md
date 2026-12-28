@@ -69,6 +69,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 |---|---|---|
 | `assets` | всё (БД, датасеты, чарты, дашборды) | все `overwrite=true`, `sparse` опционально |
 | `dashboard` | только дашборды | чарты/датасеты/БД — `overwrite=false` |
+| `dashboard_only` | **только дашборд (layout/метаданные)**: через `assets` + `sparse=true`, в ZIP только `dashboards/`; пересоздаёт связи `dashboard_slices` (удалённые чарты отвязываются); существующие на сервере чарты/датасеты переиспользуются по UUID | чарты/датасеты/БД не меняются |
 | `chart` | только чарты | датасеты/БД — `overwrite=false` |
 | `dataset` | только датасеты | БД — `overwrite=false`, есть `sync_columns`/`sync_metrics` |
 | `database` | только БД | — |
@@ -106,7 +107,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.6.2.jar
+java -jar target/superset-importer-1.7.0.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).

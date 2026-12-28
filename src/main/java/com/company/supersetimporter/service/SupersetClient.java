@@ -117,6 +117,13 @@ public class SupersetClient {
                 fileField = "formData";
                 fields.put("overwrite", "true");
             }
+            case "dashboard_only" -> {
+                // assets import with sparse=true reuses existing charts/datasets
+                // by uuid and replaces dashboard_slices (removed charts are unlinked).
+                path = "/api/v1/assets/import/";
+                fileField = "bundle";
+                fields.put("sparse", "true");
+            }
             default -> {
                 path = "/api/v1/assets/import/";
                 fileField = "bundle";

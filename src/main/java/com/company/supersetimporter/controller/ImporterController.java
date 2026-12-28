@@ -30,7 +30,7 @@ import java.util.UUID;
 @RestController
 public class ImporterController {
 
-    private static final Set<String> ENDPOINTS = Set.of("assets", "dashboard", "chart", "dataset", "database");
+    private static final Set<String> ENDPOINTS = Set.of("assets", "dashboard", "dashboard_only", "chart", "dataset", "database");
 
     private final ProfileStore profileStore;
     private final ImportQueueService queue;
@@ -140,6 +140,10 @@ public class ImporterController {
         if (req.archives == null || req.archives.isEmpty()) {
             throw new IllegalArgumentException("no archives selected");
         }
+
+        // dashboard_only uses assets+sparse: dashboards are sent alone and
+        // existing charts/datasets on the target server are reused by uuid.
+        compareService.validateDashboardOnly(baseUrl, username, effectivePassword, req.archives);
 
         List<String> jobIds = new ArrayList<>();
         for (ImportRequest.ArchiveSpec spec : req.archives) {

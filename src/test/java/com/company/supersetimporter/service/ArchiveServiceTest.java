@@ -135,6 +135,22 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void dashboardOnlyEndpointSendsOnlyDashboardWithAssetsType() throws Exception {
+        ArchiveService svc = service();
+        ImportRequest.Selection sel = new ImportRequest.Selection();
+        sel.dashboards = List.of("dash-1");
+
+        byte[] out = svc.buildFiltered(sampleZip().toByteArray(), "dashboard_only", false, false, false, sel);
+        String meta = entryContent(out, "metadata.yaml");
+        assertTrue(meta.contains("type: assets"));
+        List<String> names = entries(out);
+        assertTrue(names.stream().anyMatch(n -> n.contains("dashboards/d.yaml")));
+        assertFalse(names.stream().anyMatch(n -> n.contains("charts/")));
+        assertFalse(names.stream().anyMatch(n -> n.contains("datasets/")));
+        assertFalse(names.stream().anyMatch(n -> n.contains("databases/")));
+    }
+
+    @Test
     void databaseEndpointKeepsOnlyDatabases() throws Exception {
         ArchiveService svc = service();
         ImportRequest.Selection sel = new ImportRequest.Selection();

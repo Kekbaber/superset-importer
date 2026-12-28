@@ -145,6 +145,64 @@ public class CompareService {
         }
     }
 
+    /**
+     * Pre-flight check for {@code dashboard_only}: charts/datasets referenced by
+     * the selected dashboards must already exist on the target server.
+     */
+    public void validateDashboardOnly(String baseUrl, String username, String password,
+                                      List<ImportRequest.ArchiveSpec> specs) {
+        List<ImportRequest.ArchiveSpec> relevant = new ArrayList<>();
+        if (specs != null) {
+            for (ImportRequest.ArchiveSpec s : specs) {
+                if (s != null && "dashboard_only".equals(s.endpoint)) {
+                    relevant.add(s);
+                }
+            }
+        }
+        if (relevant.isEmpty()) {
+            return;
+        }
+        try {
+            SupersetClient client = new SupersetClient();
+            String token = client.login(baseUrl, username, password);
+            for (ImportRequest.ArchiveSpec spec : relevant) {
+                ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
+                ArchivePreview p = data.preview();
+                java.util.Set<String> selectedDash = new HashSet<>();
+                if (spec.selection != null && spec.selection.dashboards != null) {
+                    selectedDash.addAll(spec.selection.dashboards);
+                }
+                if (selectedDash.isEmpty()) {
+                    p.dashboards().forEach(d -> selectedDash.add(d.uuid()));
+                }
+                Map<String, String> chartDataset = new LinkedHashMap<>();
+                p.charts().forEach(c -> chartDataset.put(c.uuid(), c.datasetUuid()));
+                java.util.Set<String> chartsToCheck = new HashSet<>();
+                for (ArchivePreview.DashboardInfo d : p.dashboards()) {
+                    if (selectedDash.contains(d.uuid())) {
+                        chartsToCheck.addAll(d.chartUuids());
+                    }
+                }
+                for (String cu : chartsToCheck) {
+                    if (client.getByUuid(baseUrl, token, "chart", cu) == null) {
+                        throw new IllegalArgumentException("dashboard references chart " + cu
+                                + " which does not exist on the target server (use Assets mode to create it)");
+                    }
+                    String ds = chartDataset.get(cu);
+                    if (ds != null && client.findIdByUuid(baseUrl, token, "dataset", ds) == null) {
+                        throw new IllegalArgumentException("dashboard references dataset " + ds
+                                + " which does not exist on the target server (use Assets mode to create it)");
+                    }
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("validation failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
+
     private Map<String, Object> result(String uploadId, String kind, String uuid, String name,
                                        String status, List<String> details) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -181,7 +239,7 @@ public class CompareService {
             selDb.clear();
         }
         switch (endpoint) {
-            case "dashboard" -> {
+            case "dashboard", "dashboard_only" -> {
                 selChart.clear();
                 selDataset.clear();
                 selDb.clear();
@@ -216,7 +274,7 @@ public class CompareService {
         Map<String, String> datasetDb = new LinkedHashMap<>();
         p.datasets().forEach(d -> datasetDb.put(d.uuid(), d.databaseUuid()));
 
-        boolean changed = true;
+        boolean changed = !"dashboard_only".equals(endpoint);
         while (changed) {
             changed = false;
             for (ArchivePreview.DashboardInfo d : p.dashboards()) {
@@ -268,12 +326,15 @@ public class CompareService {
         if (!normStr(a.get("css")).equals(normStr(text(s, "css")))) {
             changed.add("css");
         }
-        if (!canonical(normalizeDashboardMetadata(a.get("metadata")))
-                .equals(canonical(normalizeDashboardMetadata(parseJsonOrRaw(text(s, "json_metadata")))))) {
+        Map<String, String> aIds = positionIdToUuid(a.get("position"));
+        Object sPosition = parseJsonOrRaw(text(s, "position_json"));
+        Map<String, String> sIds = positionIdToUuid(sPosition);
+        if (!canonical(normalizeDashboardMetadata(a.get("metadata"), aIds))
+                .equals(canonical(normalizeDashboardMetadata(
+                        parseJsonOrRaw(text(s, "json_metadata")), sIds)))) {
             changed.add("metadata");
         }
-        if (!normalizePosition(a.get("position"))
-                .equals(normalizePosition(parseJsonOrRaw(text(s, "position_json"))))) {
+        if (!normalizePosition(a.get("position")).equals(normalizePosition(sPosition))) {
             changed.add("position");
         }
         return changed;
@@ -395,14 +456,151 @@ public class CompareService {
         return copy;
     }
 
-    private static Object normalizeDashboardMetadata(Object metadata) {
+    private static String idKey(Object o) {
+        if (o == null) {
+            return "";
+        }
+        if (o instanceof Number) {
+            return canonical(o);
+        }
+        return String.valueOf(o).trim();
+    }
+
+    /** Build a map numeric chartId -> chart uuid from a dashboard position object. */
+    private static Map<String, String> positionIdToUuid(Object position) {
+        Map<String, String> map = new LinkedHashMap<>();
+        if (!(position instanceof Map<?, ?> pm)) {
+            return map;
+        }
+        for (Object v : pm.values()) {
+            if (v instanceof Map<?, ?> node && "CHART".equals(node.get("type"))) {
+                Map<?, ?> meta = node.get("meta") instanceof Map<?, ?> mm ? mm : Map.of();
+                Object id = meta.get("chartId");
+                Object uuid = meta.get("uuid");
+                if (id != null && uuid != null) {
+                    map.put(idKey(id), String.valueOf(uuid));
+                }
+            }
+        }
+        return map;
+    }
+
+    private static Object remapIdList(Object list, Map<String, String> idToUuid) {
+        if (!(list instanceof List<?> l)) {
+            return list;
+        }
+        List<Object> out = new ArrayList<>();
+        for (Object o : l) {
+            String uuid = idToUuid.get(idKey(o));
+            if (uuid != null) {
+                out.add(uuid);
+            }
+        }
+        return out;
+    }
+
+    private static Object remapIdKeyedMap(Object mapObj, Map<String, String> idToUuid,
+                                          boolean configValues) {
+        if (!(mapObj instanceof Map<?, ?> m)) {
+            return mapObj;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            String uuid = idToUuid.get(idKey(e.getKey()));
+            if (uuid == null) {
+                continue; // stale reference (e.g. chart removed from the dashboard)
+            }
+            Object value = e.getValue();
+            if (configValues && value instanceof Map<?, ?> cfg) {
+                value = remapChartConfig(cfg, uuid, idToUuid);
+            }
+            out.put(uuid, value);
+        }
+        return out;
+    }
+
+    private static Object remapChartConfig(Map<?, ?> cfg, String uuid, Map<String, String> idToUuid) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : cfg.entrySet()) {
+            String k = String.valueOf(e.getKey());
+            Object v = e.getValue();
+            if ("id".equals(k)) {
+                copy.put(k, uuid);
+            } else if ("crossFilters".equals(k) && v instanceof Map<?, ?> cf) {
+                copy.put(k, remapScopeContainer(cf, idToUuid));
+            } else {
+                copy.put(k, v);
+            }
+        }
+        return copy;
+    }
+
+    private static Object remapScopeContainer(Map<?, ?> cf, Map<String, String> idToUuid) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : cf.entrySet()) {
+            String k = String.valueOf(e.getKey());
+            Object v = e.getValue();
+            if ("chartsInScope".equals(k)) {
+                copy.put(k, remapIdList(v, idToUuid));
+            } else if ("scope".equals(k) && v instanceof Map<?, ?> scope) {
+                Map<String, Object> sc = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> se : scope.entrySet()) {
+                    String sk = String.valueOf(se.getKey());
+                    if ("excluded".equals(sk)) {
+                        sc.put(sk, remapIdList(se.getValue(), idToUuid));
+                    } else {
+                        sc.put(sk, se.getValue());
+                    }
+                }
+                copy.put(k, sc);
+            } else {
+                copy.put(k, v);
+            }
+        }
+        return copy;
+    }
+
+    private static Object normalizeDashboardMetadata(Object metadata, Map<String, String> idToUuid) {
         if (!(metadata instanceof Map<?, ?> m)) {
             return metadata;
         }
         Map<String, Object> copy = new LinkedHashMap<>();
         for (Map.Entry<?, ?> e : m.entrySet()) {
-            if (!isEffectivelyEmpty(e.getValue())) {
-                copy.put(String.valueOf(e.getKey()), e.getValue());
+            String key = String.valueOf(e.getKey());
+            Object value = e.getValue();
+            if (isEffectivelyEmpty(value)) {
+                continue;
+            }
+            switch (key) {
+                case "chart_configuration" -> copy.put(key, remapIdKeyedMap(value, idToUuid, true));
+                case "global_chart_configuration" -> {
+                    if (value instanceof Map<?, ?> gc) {
+                        Map<String, Object> g = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> ge : gc.entrySet()) {
+                            String gk = String.valueOf(ge.getKey());
+                            if ("chartsInScope".equals(gk)) {
+                                g.put(gk, remapIdList(ge.getValue(), idToUuid));
+                            } else if ("scope".equals(gk) && ge.getValue() instanceof Map<?, ?> sc) {
+                                Map<String, Object> scopy = new LinkedHashMap<>();
+                                for (Map.Entry<?, ?> se : sc.entrySet()) {
+                                    String sk = String.valueOf(se.getKey());
+                                    if ("excluded".equals(sk)) {
+                                        scopy.put(sk, remapIdList(se.getValue(), idToUuid));
+                                    } else {
+                                        scopy.put(sk, se.getValue());
+                                    }
+                                }
+                                g.put(gk, scopy);
+                            } else {
+                                g.put(gk, ge.getValue());
+                            }
+                        }
+                        copy.put(key, g);
+                    }
+                }
+                case "expanded_slices" -> copy.put(key, remapIdKeyedMap(value, idToUuid, false));
+                case "timed_refresh_immune_slices" -> copy.put(key, remapIdList(value, idToUuid));
+                default -> copy.put(key, value);
             }
         }
         return copy;

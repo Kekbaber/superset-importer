@@ -136,6 +136,7 @@
     const EP_LABELS = {
         assets: 'Assets (полная перезапись)',
         dashboard: 'Только дашборды',
+        dashboard_only: 'Только дашборд (layout)',
         chart: 'Только чарты',
         dataset: 'Только датасеты',
         database: 'Только БД'
@@ -269,6 +270,7 @@
     }
 
     function addDependencies(a) {
+        if (a.endpoint === 'dashboard_only') return;
         const p = a.preview;
         const sel = a.selection;
         const charts = new Map(p.charts.map(c => [c.uuid, c]));
@@ -301,6 +303,7 @@
     }
 
     function pruneUp(a) {
+        if (a.endpoint === 'dashboard_only') return;
         const p = a.preview;
         const sel = a.selection;
         const skipDb = a.endpoint === 'assets' && a.removeDb;
@@ -337,7 +340,7 @@
             p.charts.forEach(c => a.selection.charts.add(c.uuid));
             p.datasets.forEach(d => a.selection.datasets.add(d.uuid));
             if (!a.removeDb) p.databases.forEach(d => a.selection.databases.add(d.uuid));
-        } else if (a.endpoint === 'dashboard') {
+        } else if (a.endpoint === 'dashboard' || a.endpoint === 'dashboard_only') {
             p.dashboards.forEach(d => a.selection.dashboards.add(d.uuid));
         } else if (a.endpoint === 'chart') {
             p.charts.forEach(c => a.selection.charts.add(c.uuid));
@@ -351,7 +354,7 @@
 
     function visibleGroups(a) {
         switch (a.endpoint) {
-            case 'dashboard': return ['dashboards'];
+            case 'dashboard', 'dashboard_only': return ['dashboards'];
             case 'chart': return ['charts'];
             case 'dataset': return ['datasets'];
             case 'database': return ['databases'];
@@ -397,6 +400,9 @@
             if (a.endpoint === 'dataset') {
                 opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
                 opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
+            }
+            if (a.endpoint === 'dashboard_only') {
+                opts += `<span class="hint">шлётся только дашборд; существующие чарты/датасеты сервера переиспользуются</span>`;
             }
 
             let groupsHtml = '';

@@ -202,9 +202,10 @@ public class ArchiveService {
         if (skipDb) {
             selDb.clear();
         }
+        boolean dashboardOnly = "dashboard_only".equals(ep);
 
         switch (ep) {
-            case "dashboard" -> {
+            case "dashboard", "dashboard_only" -> {
                 selChart.clear();
                 selDataset.clear();
                 selDb.clear();
@@ -230,7 +231,14 @@ public class ArchiveService {
         }
 
         // Dependency closure: dashboard -> charts -> datasets -> databases.
-        boolean changed = true;
+        // For dashboard_only the dashboard is sent alone (assets+sparse reuses
+        // existing charts/datasets on the server).
+        boolean changed = !dashboardOnly;
+        if (dashboardOnly) {
+            selChart.clear();
+            selDataset.clear();
+            selDb.clear();
+        }
         while (changed) {
             changed = false;
             for (DashboardRaw d : p.dashboards) {
@@ -306,7 +314,7 @@ public class ArchiveService {
     }
 
     private static String transformMetadata(String content, String endpoint) {
-        if ("assets".equals(endpoint)) {
+        if ("assets".equals(endpoint) || "dashboard_only".equals(endpoint)) {
             if (TYPE_LINE.matcher(content).find()) {
                 return TYPE_LINE.matcher(content).replaceAll("type: assets");
             }

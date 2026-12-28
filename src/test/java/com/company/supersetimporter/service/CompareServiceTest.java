@@ -95,6 +95,37 @@ class CompareServiceTest {
     }
 
     @Test
+    void dashboardMetadataIgnoresStaleChartConfigAndNumericIds() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("dashboard_title", "D");
+        archive.put("slug", null);
+        archive.put("published", false);
+        archive.put("css", "");
+        Map<String, Object> pos = new LinkedHashMap<>();
+        Map<String, Object> chart = new LinkedHashMap<>();
+        chart.put("type", "CHART");
+        chart.put("parents", List.of("ROOT_ID"));
+        chart.put("meta", Map.of("width", 6, "height", 85, "chartId", 582, "uuid", "u-582"));
+        pos.put("CHART-1", chart);
+        archive.put("position", pos);
+        Map<String, Object> cc = new LinkedHashMap<>();
+        cc.put("582", Map.of("id", 582, "crossFilters", Map.of("scope", "global", "chartsInScope", List.of(582))));
+        cc.put("583", Map.of("id", 583, "crossFilters", Map.of("scope", "global")));
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("chart_configuration", cc);
+        archive.put("metadata", meta);
+
+        String posServer = "{\"CHART-1\":{\"type\":\"CHART\",\"parents\":[\"ROOT_ID\"],"
+                + "\"meta\":{\"width\":6,\"height\":85,\"chartId\":99,\"uuid\":\"u-582\"}}}";
+        String metaServer = "{\"chart_configuration\":{\"99\":{\"id\":99,"
+                + "\"crossFilters\":{\"scope\":\"global\",\"chartsInScope\":[99]}}}}";
+        JsonNode server = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
+                + "\"css\":\"\",\"json_metadata\":" + MAPPER.writeValueAsString(metaServer)
+                + ",\"position_json\":" + MAPPER.writeValueAsString(posServer) + "}");
+        assertFalse(CompareService.dashboardChanged(archive, server));
+    }
+
+    @Test
     void datasetAndDatabaseCompare() throws Exception {
         Map<String, Object> ds = new LinkedHashMap<>();
         ds.put("table_name", "t");
