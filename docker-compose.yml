@@ -9,6 +9,7 @@ services:
     environment:
       IMPORTER_USERNAME: ${IMPORTER_USERNAME:-admin}
       IMPORTER_PASSWORD: ${IMPORTER_PASSWORD:-admin}
+      IMPORTER_HTTP_TIMEOUT_SECONDS: ${IMPORTER_HTTP_TIMEOUT_SECONDS:-300}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

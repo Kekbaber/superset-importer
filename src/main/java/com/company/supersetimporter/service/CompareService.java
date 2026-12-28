@@ -4,6 +4,7 @@ import com.company.supersetimporter.model.ArchivePreview;
 import com.company.supersetimporter.model.ImportRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -27,15 +28,25 @@ public class CompareService {
     private static final Set<String> VOLATILE_CHART_PARAM_KEYS = Set.of("slice_id", "datasource", "dashboards");
 
     private final ArchiveService archiveService;
+    private final java.time.Duration connectTimeout;
+    private final java.time.Duration requestTimeout;
 
-    public CompareService(ArchiveService archiveService) {
+    public CompareService(ArchiveService archiveService,
+                          @Value("${importer.http-connect-timeout-seconds:20}") int connectTimeoutSeconds,
+                          @Value("${importer.http-timeout-seconds:300}") int requestTimeoutSeconds) {
         this.archiveService = archiveService;
+        this.connectTimeout = java.time.Duration.ofSeconds(Math.max(1, connectTimeoutSeconds));
+        this.requestTimeout = java.time.Duration.ofSeconds(Math.max(1, requestTimeoutSeconds));
+    }
+
+    private SupersetClient newClient() {
+        return new SupersetClient(connectTimeout, requestTimeout);
     }
 
     public List<Map<String, Object>> compare(String baseUrl, String username, String password,
                                              List<ImportRequest.ArchiveSpec> specs) {
         try {
-            SupersetClient client = new SupersetClient();
+            SupersetClient client = newClient();
             String token = client.login(baseUrl, username, password);
             List<Map<String, Object>> results = new ArrayList<>();
 
@@ -207,7 +218,7 @@ public class CompareService {
             return;
         }
         try {
-            SupersetClient client = new SupersetClient();
+            SupersetClient client = newClient();
             String token = client.login(baseUrl, username, password);
             for (ImportRequest.ArchiveSpec spec : relevant) {
                 ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);

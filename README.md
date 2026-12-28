@@ -105,13 +105,14 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 - При остановке контейнера незавершённые задачи помечаются как `INTERRUPTED` (graceful shutdown, ожидание текущей задачи до 30 с).
 - **Сессия и повторная авторизация:** после входа ставится remember-me cookie (HttpOnly, срок `IMPORTER_REMEMBER_DAYS`, по умолч. 30 дней), поэтому при истечении сессии вход происходит незаметно. Если cookie нет/истекла — `401` для `/api/**` и редирект на `/login.html?expired=1`. Таймаут сессии — 8 часов. Ключ подписи cookie: `IMPORTER_REMEMBER_KEY`.
 - **Логи запросов:** каждый запрос пишется в stdout контейнера (`docker logs superset-importer`) в виде `POST /api/import -> 202`.
+- **Таймауты HTTP:** подключение — 20 с, запрос — 300 с (`IMPORTER_HTTP_CONNECT_TIMEOUT_SECONDS`, `IMPORTER_HTTP_TIMEOUT_SECONDS`). При обрыве сети/VPN задача завершается с ошибкой (`Superset request timed out...`), а очередь не зависает.
 - **Безопасность:** логин/пароль для входа хранятся в env. Ограничь доступ к тому `./data` и порту (не выставляй наружу без необходимости).
 
 ## Сборка без Docker (для разработки)
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.8.1.jar
+java -jar target/superset-importer-1.8.2.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).

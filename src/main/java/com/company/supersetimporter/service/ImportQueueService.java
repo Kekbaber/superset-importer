@@ -41,6 +41,8 @@ public class ImportQueueService {
     private final Path logsDir;
     private final int retentionJobs;
     private final int retentionDays;
+    private final java.time.Duration httpConnectTimeout;
+    private final java.time.Duration httpRequestTimeout;
 
     public ImportQueueService(
             JobStore store,
@@ -48,13 +50,17 @@ public class ImportQueueService {
             @Value("${importer.uploads-dir:./data/uploads}") String uploads,
             @Value("${importer.logs-dir:./data/logs}") String logs,
             @Value("${importer.retention-jobs:50}") int retentionJobs,
-            @Value("${importer.retention-days:30}") int retentionDays) {
+            @Value("${importer.retention-days:30}") int retentionDays,
+            @Value("${importer.http-connect-timeout-seconds:20}") int httpConnectTimeoutSeconds,
+            @Value("${importer.http-timeout-seconds:300}") int httpRequestTimeoutSeconds) {
         this.store = store;
         this.compareService = compareService;
         this.uploadsDir = Path.of(uploads).toAbsolutePath().normalize();
         this.logsDir = Path.of(logs).toAbsolutePath().normalize();
         this.retentionJobs = retentionJobs;
         this.retentionDays = retentionDays;
+        this.httpConnectTimeout = java.time.Duration.ofSeconds(Math.max(1, httpConnectTimeoutSeconds));
+        this.httpRequestTimeout = java.time.Duration.ofSeconds(Math.max(1, httpRequestTimeoutSeconds));
         try {
             Files.createDirectories(uploadsDir);
             Files.createDirectories(logsDir);
@@ -128,7 +134,7 @@ public class ImportQueueService {
         job.setStartedAt(JobStore.now());
         store.update(job);
 
-        SupersetClient client = new SupersetClient();
+        SupersetClient client = new SupersetClient(httpConnectTimeout, httpRequestTimeout);
         try {
             log(job, "Вход в " + job.getBaseUrl() + " ...");
             String token = client.login(job.getBaseUrl(), job.getUsername(), job.getPassword());

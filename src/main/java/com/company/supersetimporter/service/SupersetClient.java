@@ -26,16 +26,41 @@ import java.util.UUID;
 public class SupersetClient {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(300);
 
     private final HttpClient http;
+    private final Duration requestTimeout;
 
     public SupersetClient() {
+        this(DEFAULT_CONNECT_TIMEOUT, DEFAULT_REQUEST_TIMEOUT);
+    }
+
+    public SupersetClient(Duration connectTimeout, Duration requestTimeout) {
         CookieManager cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        this.requestTimeout = requestTimeout;
         this.http = HttpClient.newBuilder()
                 .cookieHandler(cookieManager)
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(20))
+                .connectTimeout(connectTimeout)
                 .build();
+    }
+
+    /**
+     * Send a request with a hard timeout so a dead connection (e.g. dropped VPN)
+     * can never hang the single queue worker forever.
+     */
+    private HttpResponse<String> send(HttpRequest request) throws Exception {
+        try {
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (java.net.http.HttpTimeoutException e) {
+            throw new RuntimeException("Superset request timed out after "
+                    + requestTimeout.toSeconds() + " s: " + request.method() + " "
+                    + request.uri().getPath());
+        } catch (IOException e) {
+            throw new RuntimeException("Superset connection failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
     }
 
     public String login(String baseUrl, String username, String password) throws Exception {
@@ -44,13 +69,13 @@ public class SupersetClient {
                 "password", password,
                 "provider", "db"));
 
-        HttpResponse<String> resp = http.send(
+        HttpResponse<String> resp = send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(base(baseUrl) + "/api/v1/security/login"))
+                        .timeout(requestTimeout)
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+                        .build());
 
         if (resp.statusCode() != 200) {
             throw new RuntimeException("login failed (" + resp.statusCode() + "): " + resp.body());
@@ -64,13 +89,13 @@ public class SupersetClient {
     }
 
     public String fetchCsrf(String baseUrl, String token) throws Exception {
-        HttpResponse<String> resp = http.send(
+        HttpResponse<String> resp = send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(base(baseUrl) + "/api/v1/security/csrf_token/"))
+                        .timeout(requestTimeout)
                         .header("Authorization", "Bearer " + token)
                         .GET()
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+                        .build());
 
         if (resp.statusCode() != 200) {
             throw new RuntimeException("csrf failed (" + resp.statusCode() + "): " + resp.body());
@@ -136,15 +161,15 @@ public class SupersetClient {
         String boundary = "----SupersetImporter" + UUID.randomUUID();
         byte[] body = buildMultipart(boundary, fileField, zip, fields);
 
-        HttpResponse<String> resp = http.send(
+        HttpResponse<String> resp = send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(base(baseUrl) + path))
+                        .timeout(requestTimeout)
                         .header("Authorization", "Bearer " + token)
                         .header("X-CSRFToken", csrf)
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+                        .build());
 
         if (resp.statusCode() != 200) {
             throw new RuntimeException("import failed (" + resp.statusCode() + "): " + resp.body());
@@ -198,13 +223,13 @@ public class SupersetClient {
 
     private JsonNode getJson(String baseUrl, String token, String pathAndQuery,
                              boolean allowNotFound) throws Exception {
-        HttpResponse<String> resp = http.send(
+        HttpResponse<String> resp = send(
                 HttpRequest.newBuilder()
                         .uri(URI.create(base(baseUrl) + pathAndQuery))
+                        .timeout(requestTimeout)
                         .header("Authorization", "Bearer " + token)
                         .GET()
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+                        .build());
         if (resp.statusCode() == 404 && allowNotFound) {
             return null;
         }
