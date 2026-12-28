@@ -74,9 +74,11 @@
         </div>
         <div class="row">
             <label>Имя</label>
-            <input type="text" id="name" placeholder="профиль (для сохранения)" style="min-width:180px">
+            <input type="text" id="name" placeholder="имя профиля" style="min-width:180px">
             <button id="saveBtn">Сохранить профиль</button>
+            <button id="resetProfileBtn">Очистить</button>
         </div>
+        <div class="hint" id="profileHint" style="margin:-4px 0 10px 0"></div>
         <div class="row">
             <label>base URL</label>
             <input type="text" id="baseUrl" class="wide" placeholder="http://host:8088">
@@ -131,6 +133,8 @@
     const $ = id => document.getElementById(id);
     let archives = [];
     let activeProfile = '';
+    let loadedProfile = '';
+    let profilesCache = [];
     let uploading = false;
 
     const EP_LABELS = {
@@ -213,54 +217,156 @@
     }
 
     // ---- profiles ----
+    function updateProfileHint() {
+        const hint = $('profileHint');
+        if (!hint) return;
+        if (loadedProfile) {
+            const dirty = activeProfile !== loadedProfile;
+            hint.textContent = dirty
+                ? `Редактируется профиль «${loadedProfile}» — изменённые данные не сохранены, нажмите «Сохранить профиль»`
+                : `Редактируется профиль «${loadedProfile}»: измените имя, чтобы переименовать, или нажмите «Очистить», чтобы создать новый`;
+        } else {
+            hint.textContent = 'Новый профиль — заполните поля и нажмите «Сохранить профиль»';
+        }
+    }
+
     async function loadProfiles() {
         const res = await api('/api/profiles');
         const list = await res.json();
+        profilesCache = list;
         const sel = $('profileSelect');
+        const prev = sel.value || loadedProfile;
         sel.innerHTML = '<option value="">— выберите —</option>';
         list.forEach(p => {
             const opt = document.createElement('option');
             opt.value = p.name; opt.textContent = p.name;
             sel.appendChild(opt);
         });
+        if (prev && list.some(p => p.name === prev)) {
+            sel.value = prev;
+        } else if (loadedProfile && list.some(p => p.name === loadedProfile)) {
+            sel.value = loadedProfile;
+        }
     }
-    $('saveBtn').onclick = async () => {
-        const p = { name: $('name').value, baseUrl: $('baseUrl').value, username: $('username').value, password: $('password').value };
-        if (!p.name) { appendLog('Укажите имя профиля'); return; }
-        const res = await api('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
-        if (!res.ok) { appendLog('Ошибка сохранения профиля: ' + await errorText(res)); return; }
-        appendLog("Профиль '" + p.name + "' сохранён");
+
+    function applyProfileToForm(p) {
+        $('name').value = p.name;
+        $('baseUrl').value = p.baseUrl;
+        $('username').value = p.username;
+        $('password').value = '';
+        $('password').placeholder = 'сохранён — оставьте пустым';
+        loadedProfile = p.name;
         activeProfile = p.name;
+        updateProfileHint();
+    }
+
+    async function loadSelectedProfile() {
+        const name = $('profileSelect').value;
+        if (!name) return;
+        if (!profilesCache.some(p => p.name === name)) {
+            await loadProfiles();
+        }
+        const p = profilesCache.find(x => x.name === name);
+        if (p) {
+            applyProfileToForm(p);
+            scheduleCompare();
+        }
+    }
+
+    function resetProfileForm() {
+        $('name').value = '';
+        $('baseUrl').value = '';
+        $('username').value = '';
+        $('password').value = '';
+        $('password').placeholder = 'пароль';
+        $('profileSelect').value = '';
+        loadedProfile = '';
+        activeProfile = '';
+        updateProfileHint();
+    }
+
+    $('loadBtn').onclick = () => loadSelectedProfile();
+    $('profileSelect').addEventListener('change', () => loadSelectedProfile());
+    $('resetProfileBtn').onclick = () => {
+        resetProfileForm();
+        appendLog('Форма профиля очищена — можно создать новый профиль');
+        $('name').focus();
+    };
+
+    $('saveBtn').onclick = async () => {
+        const name = $('name').value.trim();
+        const baseUrl = $('baseUrl').value.trim();
+        const username = $('username').value.trim();
+        const password = $('password').value;
+        if (!name) { appendLog('Укажите имя профиля'); return; }
+        if (!baseUrl) { appendLog('Укажите base URL'); return; }
+        if (!username) { appendLog('Укажите логин'); return; }
+        const existingNames = new Set(profilesCache.map(x => x.name));
+        if (!loadedProfile) {
+            if (existingNames.has(name)) {
+                appendLog(`Профиль с именем '${name}' уже существует — выберите его в списке для редактирования или укажите другое имя`);
+                return;
+            }
+            if (!password) { appendLog('Для нового профиля укажите пароль'); return; }
+        } else if (name !== loadedProfile && existingNames.has(name)) {
+            appendLog(`Профиль с именем '${name}' уже существует — укажите другое имя`);
+            return;
+        }
+        const p = {
+            name,
+            baseUrl,
+            username,
+            password,
+            originalName: loadedProfile || null
+        };
+        const res = await api('/api/profiles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(p)
+        });
+        if (!res.ok) { appendLog('Ошибка сохранения профиля: ' + await errorText(res)); return; }
+        if (loadedProfile && loadedProfile !== name) {
+            appendLog(`Профиль '${loadedProfile}' переименован в '${name}'`);
+        } else if (loadedProfile) {
+            appendLog(`Профиль '${name}' обновлён`);
+        } else {
+            appendLog(`Профиль '${name}' создан`);
+        }
+        loadedProfile = name;
+        activeProfile = name;
         if ($('password').value) {
             $('password').value = '';
             $('password').placeholder = 'сохранён — оставьте пустым';
         }
-        loadProfiles();
+        await loadProfiles();
+        $('profileSelect').value = name;
+        updateProfileHint();
         scheduleCompare();
     };
-    $('loadBtn').onclick = async () => {
-        const name = $('profileSelect').value;
-        if (!name) return;
-        const list = await (await api('/api/profiles')).json();
-        const p = list.find(x => x.name === name);
-        if (p) {
-            $('name').value = p.name;
-            $('baseUrl').value = p.baseUrl;
-            $('username').value = p.username;
-            $('password').value = '';
-            $('password').placeholder = 'сохранён — оставьте пустым';
-            activeProfile = p.name;
-            scheduleCompare();
-        }
-    };
+
     $('deleteBtn').onclick = async () => {
         const name = $('profileSelect').value;
         if (!name) return;
         await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
-        appendLog("Профиль '" + name + "' удалён");
+        appendLog(`Профиль '${name}' удалён`);
         if (activeProfile === name) activeProfile = '';
-        loadProfiles();
+        if (loadedProfile === name) {
+            resetProfileForm();
+        }
+        await loadProfiles();
+        updateProfileHint();
     };
+
+    ['baseUrl', 'username'].forEach(id => {
+        $(id).addEventListener('input', () => {
+            if (!loadedProfile) return;
+            const p = profilesCache.find(x => x.name === loadedProfile);
+            const dirty = !p || p.baseUrl !== $('baseUrl').value || p.username !== $('username').value;
+            activeProfile = dirty ? '' : loadedProfile;
+            updateProfileHint();
+            if (!dirty) scheduleCompare();
+        });
+    });
 
     // ---- archives model ----
     function makeArchive(preview) {
@@ -753,6 +859,7 @@
         location.href = '/login.html';
     };
 
+    updateProfileHint();
     loadVersion();
     loadProfiles();
     loadHistory();

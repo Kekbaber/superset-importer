@@ -11,6 +11,10 @@ public class Profile {
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
 
+    /** Name of the profile being edited (for rename); write-only, not returned by the API. */
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String originalName;
+
     public Profile() {
     }
 
@@ -51,5 +55,13 @@ public class Profile {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public String getOriginalName() {
+        return originalName;
+    }
+
+    public void setOriginalName(String originalName) {
+        this.originalName = originalName;
     }
 }

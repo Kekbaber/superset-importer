@@ -57,25 +57,57 @@ public class ProfileStore {
     }
 
     public synchronized void save(Profile p) throws IOException {
-        if (p.getName() == null || p.getName().isBlank()) {
+        String name = p.getName() == null ? "" : p.getName().trim();
+        if (name.isEmpty()) {
             throw new IllegalArgumentException("profile name is required");
         }
+        if (p.getBaseUrl() == null || p.getBaseUrl().isBlank()) {
+            throw new IllegalArgumentException("base URL is required");
+        }
+        if (p.getUsername() == null || p.getUsername().isBlank()) {
+            throw new IllegalArgumentException("username is required");
+        }
+        String original = p.getOriginalName() == null ? "" : p.getOriginalName().trim();
+
         List<Profile> list = list();
-        Profile existing = list.stream()
-                .filter(x -> x.getName().equals(p.getName()))
+        Profile sameName = list.stream()
+                .filter(x -> x.getName().equals(name))
                 .findFirst().orElse(null);
-
         String password = p.getPassword();
-        if (password == null || password.isEmpty()) {
-            // Blank password on update keeps the stored one.
-            password = existing != null ? existing.getPassword() : null;
-        }
-        if (password == null || password.isEmpty()) {
-            throw new IllegalArgumentException("password is required");
-        }
-        p.setPassword(password);
 
-        list.removeIf(x -> x.getName().equals(p.getName()));
+        if (original.isEmpty()) {
+            // Create a new profile; the name must not be taken.
+            if (sameName != null) {
+                throw new IllegalArgumentException("profile with name '" + name + "' already exists");
+            }
+            if (password == null || password.isEmpty()) {
+                throw new IllegalArgumentException("password is required");
+            }
+        } else {
+            Profile source = list.stream()
+                    .filter(x -> x.getName().equals(original))
+                    .findFirst().orElse(null);
+            if (source == null) {
+                throw new IllegalArgumentException("profile not found: " + original);
+            }
+            if (!original.equals(name) && sameName != null) {
+                throw new IllegalArgumentException("profile with name '" + name + "' already exists");
+            }
+            if (password == null || password.isEmpty()) {
+                // Blank password on update/rename keeps the stored one.
+                password = source.getPassword();
+            }
+            if (password == null || password.isEmpty()) {
+                throw new IllegalArgumentException("password is required");
+            }
+            // Remove the old profile (rename) / old version (update).
+            list.removeIf(x -> x.getName().equals(original));
+            list.removeIf(x -> x.getName().equals(name));
+        }
+
+        p.setName(name);
+        p.setPassword(password);
+        p.setOriginalName(null);
         list.add(p);
         write(list);
     }
