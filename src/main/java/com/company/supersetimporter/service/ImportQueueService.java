@@ -33,6 +33,7 @@ import java.util.stream.Stream;
 public class ImportQueueService {
 
     private final JobStore store;
+    private final CompareService compareService;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ConcurrentHashMap<String, Job> active = new ConcurrentHashMap<>();
 
@@ -43,11 +44,13 @@ public class ImportQueueService {
 
     public ImportQueueService(
             JobStore store,
+            CompareService compareService,
             @Value("${importer.uploads-dir:./data/uploads}") String uploads,
             @Value("${importer.logs-dir:./data/logs}") String logs,
             @Value("${importer.retention-jobs:50}") int retentionJobs,
             @Value("${importer.retention-days:30}") int retentionDays) {
         this.store = store;
+        this.compareService = compareService;
         this.uploadsDir = Path.of(uploads).toAbsolutePath().normalize();
         this.logsDir = Path.of(logs).toAbsolutePath().normalize();
         this.retentionJobs = retentionJobs;
@@ -61,7 +64,7 @@ public class ImportQueueService {
         cleanup();
     }
 
-    public String submit(String id, String archiveDir, String fileName, String baseUrl,
+    public String submit(String id, String archiveDir, String fileName, String targetName, String baseUrl,
                          String username, String password,
                          String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
                          String selectionJson) {
@@ -73,6 +76,7 @@ public class ImportQueueService {
         job.setPassword(password);
         job.setArchiveDir(archiveDir);
         job.setFileName(fileName);
+        job.setTargetName(targetName);
         job.setEndpoint(endpoint);
         job.setRemoveDb(removeDb);
         job.setSyncColumns(syncColumns);
@@ -105,6 +109,7 @@ public class ImportQueueService {
         job.setPassword(old.getPassword());
         job.setArchiveDir(old.getArchiveDir()); // reuse saved filtered archive
         job.setFileName(old.getFileName());
+        job.setTargetName(old.getTargetName());
         job.setEndpoint(old.getEndpoint());
         job.setRemoveDb(old.isRemoveDb());
         job.setSyncColumns(old.isSyncColumns());
@@ -125,24 +130,28 @@ public class ImportQueueService {
 
         SupersetClient client = new SupersetClient();
         try {
-            log(job, "Logging in to " + job.getBaseUrl() + " ...");
+            log(job, "Вход в " + job.getBaseUrl() + " ...");
             String token = client.login(job.getBaseUrl(), job.getUsername(), job.getPassword());
-            log(job, "Logged in OK");
+            log(job, "Вход выполнен");
 
             String csrf = client.fetchCsrf(job.getBaseUrl(), token);
-            log(job, "CSRF token OK");
+            log(job, "CSRF токен получен");
 
             String endpoint = job.getEndpoint() == null ? "assets" : job.getEndpoint();
-            log(job, "Endpoint: " + endpoint
-                    + (job.getFileName() != null ? " | archive: " + job.getFileName() : ""));
+            log(job, "Режим: " + endpointDescription(endpoint)
+                    + (job.getFileName() != null ? " | архив: " + job.getFileName() : ""));
+            if (job.getTargetName() != null && !job.getTargetName().isBlank()) {
+                log(job, "Объект: " + job.getTargetName());
+            }
 
             List<Path> files = listZips(Path.of(job.getArchiveDir()));
             if (files.isEmpty()) {
                 log(job, "WARN: no ZIP archives found in the job folder");
             }
             for (Path f : files) {
-                log(job, "--- " + f.getFileName() + " ---");
                 byte[] zip = Files.readAllBytes(f);
+                logImportPlan(job, client, job.getBaseUrl(), token, zip, endpoint);
+                log(job, "--- " + f.getFileName() + " ---");
                 client.importArchive(job.getBaseUrl(), token, csrf, zip, endpoint,
                         job.isRemoveDb(), job.isSyncColumns(), job.isSyncMetrics());
                 log(job, "OK: " + f.getFileName());
@@ -152,7 +161,7 @@ public class ImportQueueService {
             String msg = message(e);
             job.setStatus("ERROR");
             job.setError(msg);
-            log(job, "ERROR: " + msg);
+            log(job, "ОШИБКА: " + msg);
         } finally {
             job.setFinishedAt(JobStore.now());
             store.update(job);
@@ -235,6 +244,7 @@ public class ImportQueueService {
         m.put("baseUrl", job.getBaseUrl());
         m.put("username", job.getUsername());
         m.put("fileName", job.getFileName());
+        m.put("targetName", job.getTargetName());
         m.put("endpoint", job.getEndpoint() == null ? "assets" : job.getEndpoint());
         m.put("removeDb", job.isRemoveDb());
         m.put("syncColumns", job.isSyncColumns());
@@ -264,6 +274,66 @@ public class ImportQueueService {
     private String message(Exception e) {
         String m = e.getMessage();
         return m != null && !m.isBlank() ? m : e.getClass().getSimpleName();
+    }
+
+    private void logImportPlan(Job job, SupersetClient client, String baseUrl, String token,
+                               byte[] zip, String endpoint) {
+        try {
+            List<Map<String, Object>> results = compareService.compareZip(client, baseUrl, token, zip, endpoint);
+            for (Map<String, Object> r : results) {
+                String kind = String.valueOf(r.get("kind"));
+                String label = switch (kind) {
+                    case "dashboard" -> "Дашборд";
+                    case "chart" -> "Чарт";
+                    case "dataset" -> "Датасет";
+                    case "database" -> "БД";
+                    default -> kind;
+                };
+                Object nameObj = r.get("name");
+                String name = nameObj == null || String.valueOf(nameObj).isBlank()
+                        ? String.valueOf(r.get("uuid")) : String.valueOf(nameObj);
+                String status = String.valueOf(r.get("status"));
+                String details = "";
+                if (r.get("details") instanceof List<?> list && !list.isEmpty()) {
+                    details = " (" + String.join(", ",
+                            list.stream().map(String::valueOf).toList()) + ")";
+                }
+                String statusText = switch (status) {
+                    case "NEW" -> "новый — будет создан";
+                    case "SAME" -> "без изменений";
+                    case "CHANGED" -> "будет изменён" + details;
+                    default -> status;
+                };
+                log(job, label + " \"" + name + "\": " + statusText);
+            }
+            log(job, endpointScopeNote(endpoint, job.isRemoveDb()));
+        } catch (Exception e) {
+            log(job, "WARN: сравнение перед импортом не выполнено: " + message(e));
+        }
+    }
+
+    private static String endpointDescription(String endpoint) {
+        return switch (endpoint) {
+            case "dashboard_only" -> "Только дашборд (layout)";
+            case "dashboard" -> "Только дашборды";
+            case "chart" -> "Только чарты";
+            case "dataset" -> "Только датасеты";
+            case "database" -> "Только БД";
+            default -> "Assets (полная перезапись)";
+        };
+    }
+
+    private static String endpointScopeNote(String endpoint, boolean removeDb) {
+        return switch (endpoint) {
+            case "dashboard_only" -> "Чарты, датасеты и БД не включены в импорт — не изменятся";
+            case "dashboard" -> "Чарты, датасеты и БД включены только как зависимости — существующие не перезаписываются";
+            case "chart" -> "Датасеты и БД включены только как зависимости — не перезаписываются";
+            case "dataset" -> "БД включена только как зависимость — не перезаписывается";
+            case "database" -> "Импортируются только подключения БД";
+            default -> removeDb
+                    ? "БД не включены (sparse) — не изменятся"
+                    : "Полная перезапись включённых сущностей";
+        };
     }
 
     /**

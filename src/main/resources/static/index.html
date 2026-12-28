@@ -121,7 +121,7 @@
     <div class="card">
         <div class="hint" style="margin-bottom:6px">История:</div>
         <table class="hist" id="histTable">
-            <thead><tr><th>Время</th><th>Статус</th><th>Архив</th><th>Тип</th><th>base URL</th><th>Действия</th></tr></thead>
+            <thead><tr><th>Время</th><th>Статус</th><th>Объект</th><th>Архив</th><th>Тип</th><th>base URL</th><th>Действия</th></tr></thead>
             <tbody></tbody>
         </table>
     </div>
@@ -140,6 +140,14 @@
         chart: 'Только чарты',
         dataset: 'Только датасеты',
         database: 'Только БД'
+    };
+    const EP_HINTS = {
+        assets: 'Полная перезапись: выбранные дашборды, чарты, датасеты (и БД, если не включено «не трогать БД»).',
+        dashboard: 'Обновляет только дашборды (/dashboard/import/); существующие чарты и датасеты не перезаписываются, отсутствующие создаются из архива.',
+        dashboard_only: 'Обновляет только сам дашборд (layout, метаданные, фильтры). Существующие на сервере чарты и датасеты переиспользуются по UUID; удалённые с дашборда чарты отвязываются.',
+        chart: 'Обновляет только чарты; датасеты и БД не перезаписываются (включаются только как зависимости).',
+        dataset: 'Обновляет только датасеты (опции sync_columns / sync_metrics); БД не перезаписывается.',
+        database: 'Обновляет только подключения БД из архива.'
     };
     const GROUPS = {
         dashboards: 'Дашборды',
@@ -393,16 +401,13 @@
             const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
                 `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
-            let opts = `<select data-role="endpoint">${epOptions}</select>`;
+            let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
             if (a.endpoint === 'assets') {
                 opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
             }
             if (a.endpoint === 'dataset') {
                 opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
                 opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
-            }
-            if (a.endpoint === 'dashboard_only') {
-                opts += `<span class="hint">шлётся только дашборд; существующие чарты/датасеты сервера переиспользуются</span>`;
             }
 
             let groupsHtml = '';
@@ -439,6 +444,7 @@
                     <button class="mini" data-role="remove">✕</button>
                 </div>
                 <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
+                <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(EP_HINTS[a.endpoint] || '')}</div>
                 <div class="tree">${groupsHtml}</div>
             `;
             root.appendChild(card);
@@ -698,8 +704,11 @@
         tbody.innerHTML = '';
         jobs.forEach(j => {
             const tr = document.createElement('tr');
+            const target = j.targetName || '—';
+            const targetShort = target.length > 48 ? target.slice(0, 45) + '...' : target;
             tr.innerHTML = '<td>' + esc(j.createdAt || '') + '</td>' +
                 '<td><span class="badge b-' + esc(j.status) + '">' + esc(j.status) + '</span></td>' +
+                '<td title="' + esc(target) + '">' + esc(targetShort) + '</td>' +
                 '<td>' + esc(j.fileName || '—') + '</td>' +
                 '<td>' + esc(j.endpoint || 'assets') + '</td>' +
                 '<td>' + esc(j.baseUrl || '') + '</td>';

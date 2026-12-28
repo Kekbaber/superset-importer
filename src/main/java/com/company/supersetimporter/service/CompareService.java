@@ -46,96 +46,139 @@ public class CompareService {
                 String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
                 boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
                 ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
-                ArchivePreview p = data.preview();
-                Sets sets = resolve(p, endpoint, removeDb, spec.selection);
+                Sets sets = resolve(data.preview(), endpoint, removeDb, spec.selection);
+                results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets));
+            }
+            return results;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("compare failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
 
-                Map<String, String> chartNames = new LinkedHashMap<>();
-                p.charts().forEach(c -> chartNames.put(c.uuid(), c.name()));
-                Map<String, String> datasetNames = new LinkedHashMap<>();
-                p.datasets().forEach(d -> datasetNames.put(d.uuid(), d.tableName()));
-                Map<String, String> dbNames = new LinkedHashMap<>();
-                p.databases().forEach(d -> dbNames.put(d.uuid(), d.name()));
-                Map<String, String> dashNames = new LinkedHashMap<>();
-                p.dashboards().forEach(d -> dashNames.put(d.uuid(), d.title()));
+    /**
+     * Compare entities contained in an already filtered ZIP (used for logging
+     * before import). Only the entities affected by the endpoint are compared.
+     */
+    public List<Map<String, Object>> compareZip(SupersetClient client, String baseUrl, String token,
+                                                byte[] zip, String endpoint) {
+        ArchiveService.ArchiveData data = archiveService.analyzeBytes(zip);
+        ArchivePreview p = data.preview();
+        String ep = endpoint == null ? "assets" : endpoint;
+        Set<String> dash = new HashSet<>();
+        Set<String> charts = new HashSet<>();
+        Set<String> datasets = new HashSet<>();
+        Set<String> dbs = new HashSet<>();
+        switch (ep) {
+            case "dashboard", "dashboard_only" -> p.dashboards().forEach(d -> dash.add(d.uuid()));
+            case "chart" -> p.charts().forEach(c -> charts.add(c.uuid()));
+            case "dataset" -> p.datasets().forEach(d -> datasets.add(d.uuid()));
+            case "database" -> p.databases().forEach(d -> dbs.add(d.uuid()));
+            default -> {
+                p.dashboards().forEach(d -> dash.add(d.uuid()));
+                p.charts().forEach(c -> charts.add(c.uuid()));
+                p.datasets().forEach(d -> datasets.add(d.uuid()));
+                p.databases().forEach(d -> dbs.add(d.uuid()));
+            }
+        }
+        return compareSets(client, baseUrl, token, "", data, new Sets(dash, charts, datasets, dbs));
+    }
 
-                // dashboards
-                for (String uuid : sets.dashboards) {
-                    Map<String, Object> archive = data.dashboards().get(uuid);
-                    Long id = client.findIdByUuid(baseUrl, token, "dashboard", uuid);
-                    String status;
-                    List<String> details = new ArrayList<>();
-                    if (id == null) {
-                        status = "NEW";
-                    } else {
-                        JsonNode srv = client.getById(baseUrl, token, "dashboard", id);
-                        if (srv == null) {
-                            status = "CHANGED";
-                            details.add("missing");
-                        } else {
-                            Map<String, String> datasetIds = resolveDatasetIds(client, baseUrl, token, srv);
-                            details = dashboardChangedFields(archive, srv, datasetIds);
-                            status = details.isEmpty() ? "SAME" : "CHANGED";
-                        }
-                    }
-                    results.add(result(spec.uploadId, "dashboard", uuid, dashNames.get(uuid), status, details));
-                }
+    private List<Map<String, Object>> compareSets(SupersetClient client, String baseUrl, String token,
+                                                  String uploadId, ArchiveService.ArchiveData data,
+                                                  Sets sets) {
+        try {
+            ArchivePreview p = data.preview();
+            List<Map<String, Object>> results = new ArrayList<>();
 
-                // charts
-                for (String uuid : sets.charts) {
-                    Map<String, Object> archive = data.charts().get(uuid);
-                    JsonNode srv = client.getByUuid(baseUrl, token, "chart", uuid);
-                    String status;
-                    List<String> details = new ArrayList<>();
+            Map<String, String> chartNames = new LinkedHashMap<>();
+            p.charts().forEach(c -> chartNames.put(c.uuid(), c.name()));
+            Map<String, String> datasetNames = new LinkedHashMap<>();
+            p.datasets().forEach(d -> datasetNames.put(d.uuid(), d.tableName()));
+            Map<String, String> dbNames = new LinkedHashMap<>();
+            p.databases().forEach(d -> dbNames.put(d.uuid(), d.name()));
+            Map<String, String> dashNames = new LinkedHashMap<>();
+            p.dashboards().forEach(d -> dashNames.put(d.uuid(), d.title()));
+
+            // dashboards
+            for (String uuid : sets.dashboards) {
+                Map<String, Object> archive = data.dashboards().get(uuid);
+                Long id = client.findIdByUuid(baseUrl, token, "dashboard", uuid);
+                String status;
+                List<String> details = new ArrayList<>();
+                if (id == null) {
+                    status = "NEW";
+                } else {
+                    JsonNode srv = client.getById(baseUrl, token, "dashboard", id);
                     if (srv == null) {
-                        status = "NEW";
+                        status = "CHANGED";
+                        details.add("missing");
                     } else {
-                        details = chartChangedFields(archive, srv);
+                        Map<String, String> datasetIds = resolveDatasetIds(client, baseUrl, token, srv);
+                        details = dashboardChangedFields(archive, srv, datasetIds);
                         status = details.isEmpty() ? "SAME" : "CHANGED";
                     }
-                    results.add(result(spec.uploadId, "chart", uuid, chartNames.get(uuid), status, details));
                 }
+                results.add(result(uploadId, "dashboard", uuid, dashNames.get(uuid), status, details));
+            }
 
-                // datasets
-                for (String uuid : sets.datasets) {
-                    Map<String, Object> archive = data.datasets().get(uuid);
-                    Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
-                    String status;
-                    List<String> details = new ArrayList<>();
-                    if (id == null) {
-                        status = "NEW";
-                    } else {
-                        JsonNode srv = client.getById(baseUrl, token, "dataset", id);
-                        if (srv == null) {
-                            status = "CHANGED";
-                            details.add("missing");
-                        } else {
-                            details = datasetChangedFields(archive, srv);
-                            status = details.isEmpty() ? "SAME" : "CHANGED";
-                        }
-                    }
-                    results.add(result(spec.uploadId, "dataset", uuid, datasetNames.get(uuid), status, details));
+            // charts
+            for (String uuid : sets.charts) {
+                Map<String, Object> archive = data.charts().get(uuid);
+                JsonNode srv = client.getByUuid(baseUrl, token, "chart", uuid);
+                String status;
+                List<String> details = new ArrayList<>();
+                if (srv == null) {
+                    status = "NEW";
+                } else {
+                    details = chartChangedFields(archive, srv);
+                    status = details.isEmpty() ? "SAME" : "CHANGED";
                 }
+                results.add(result(uploadId, "chart", uuid, chartNames.get(uuid), status, details));
+            }
 
-                // databases
-                for (String uuid : sets.databases) {
-                    Map<String, Object> archive = data.databases().get(uuid);
-                    Long id = client.findIdByUuid(baseUrl, token, "database", uuid);
-                    String status;
-                    List<String> details = new ArrayList<>();
-                    if (id == null) {
-                        status = "NEW";
+            // datasets
+            for (String uuid : sets.datasets) {
+                Map<String, Object> archive = data.datasets().get(uuid);
+                Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
+                String status;
+                List<String> details = new ArrayList<>();
+                if (id == null) {
+                    status = "NEW";
+                } else {
+                    JsonNode srv = client.getById(baseUrl, token, "dataset", id);
+                    if (srv == null) {
+                        status = "CHANGED";
+                        details.add("missing");
                     } else {
-                        JsonNode srv = client.getById(baseUrl, token, "database", id);
-                        if (srv == null) {
-                            status = "CHANGED";
-                            details.add("missing");
-                        } else {
-                            details = databaseChangedFields(archive, srv);
-                            status = details.isEmpty() ? "SAME" : "CHANGED";
-                        }
+                        details = datasetChangedFields(archive, srv);
+                        status = details.isEmpty() ? "SAME" : "CHANGED";
                     }
-                    results.add(result(spec.uploadId, "database", uuid, dbNames.get(uuid), status, details));
                 }
+                results.add(result(uploadId, "dataset", uuid, datasetNames.get(uuid), status, details));
+            }
+
+            // databases
+            for (String uuid : sets.databases) {
+                Map<String, Object> archive = data.databases().get(uuid);
+                Long id = client.findIdByUuid(baseUrl, token, "database", uuid);
+                String status;
+                List<String> details = new ArrayList<>();
+                if (id == null) {
+                    status = "NEW";
+                } else {
+                    JsonNode srv = client.getById(baseUrl, token, "database", id);
+                    if (srv == null) {
+                        status = "CHANGED";
+                        details.add("missing");
+                    } else {
+                        details = databaseChangedFields(archive, srv);
+                        status = details.isEmpty() ? "SAME" : "CHANGED";
+                    }
+                }
+                results.add(result(uploadId, "database", uuid, dbNames.get(uuid), status, details));
             }
             return results;
         } catch (IllegalArgumentException e) {

@@ -16,6 +16,7 @@ public class Job {
     private boolean removeDb;
     private String archiveDir;
     private String fileName;
+    private String targetName;
     private String endpoint;
     private boolean syncColumns;
     private boolean syncMetrics;
@@ -97,6 +98,14 @@ public class Job {
 
     public void setFileName(String fileName) {
         this.fileName = fileName;
+    }
+
+    public String getTargetName() {
+        return targetName;
+    }
+
+    public void setTargetName(String targetName) {
+        this.targetName = targetName;
     }
 
     public String getEndpoint() {

@@ -60,6 +60,7 @@ public class JobStore {
                         remove_db INTEGER,
                         archive_dir VARCHAR(512),
                         file_name VARCHAR(512),
+                        target_name VARCHAR(1000),
                         endpoint VARCHAR(32),
                         sync_columns INTEGER DEFAULT 0,
                         sync_metrics INTEGER DEFAULT 0,
@@ -74,6 +75,7 @@ public class JobStore {
             // Migrations for databases created by older versions.
             for (String ddl : new String[]{
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS file_name VARCHAR(512)",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS target_name VARCHAR(1000)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS endpoint VARCHAR(32)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_columns INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_metrics INTEGER DEFAULT 0",
@@ -94,9 +96,9 @@ public class JobStore {
         String sql = """
                 MERGE INTO jobs
                     (id, status, base_url, username, password, change_type, remove_db, archive_dir,
-                     file_name, endpoint, sync_columns, sync_metrics, selection,
+                     file_name, target_name, endpoint, sync_columns, sync_metrics, selection,
                      error, log, created_at, started_at, finished_at)
-                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, job);
@@ -120,15 +122,16 @@ public class JobStore {
         ps.setInt(7, job.isRemoveDb() ? 1 : 0);
         ps.setString(8, job.getArchiveDir());
         ps.setString(9, job.getFileName());
-        ps.setString(10, job.getEndpoint() == null ? "assets" : job.getEndpoint());
-        ps.setInt(11, job.isSyncColumns() ? 1 : 0);
-        ps.setInt(12, job.isSyncMetrics() ? 1 : 0);
-        ps.setString(13, job.getSelectionJson());
-        ps.setString(14, job.getError());
-        ps.setString(15, String.join("\n", job.getLog()));
-        ps.setString(16, job.getCreatedAt());
-        ps.setString(17, job.getStartedAt());
-        ps.setString(18, job.getFinishedAt());
+        ps.setString(10, job.getTargetName());
+        ps.setString(11, job.getEndpoint() == null ? "assets" : job.getEndpoint());
+        ps.setInt(12, job.isSyncColumns() ? 1 : 0);
+        ps.setInt(13, job.isSyncMetrics() ? 1 : 0);
+        ps.setString(14, job.getSelectionJson());
+        ps.setString(15, job.getError());
+        ps.setString(16, String.join("\n", job.getLog()));
+        ps.setString(17, job.getCreatedAt());
+        ps.setString(18, job.getStartedAt());
+        ps.setString(19, job.getFinishedAt());
     }
 
     public synchronized Job get(String id) {
@@ -170,6 +173,7 @@ public class JobStore {
         job.setRemoveDb(rs.getInt("remove_db") == 1);
         job.setArchiveDir(rs.getString("archive_dir"));
         job.setFileName(rs.getString("file_name"));
+        job.setTargetName(rs.getString("target_name"));
         String endpoint = rs.getString("endpoint");
         job.setEndpoint(endpoint == null ? "assets" : endpoint);
         job.setSyncColumns(rs.getInt("sync_columns") == 1);

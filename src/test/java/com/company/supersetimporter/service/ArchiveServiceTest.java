@@ -165,6 +165,12 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void targetNameReturnsDashboardTitle() throws Exception {
+        ArchiveService svc = service();
+        assertEquals("My dash", svc.targetName(sampleZip().toByteArray()));
+    }
+
+    @Test
     void rejectsEmptySelection() throws Exception {
         ArchiveService svc = service();
         ImportRequest.Selection sel = new ImportRequest.Selection();

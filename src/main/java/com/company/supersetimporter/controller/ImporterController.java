@@ -164,7 +164,9 @@ public class ImporterController {
 
             String jobId = UUID.randomUUID().toString();
             Path jobDir = archiveService.createJobArchive(jobId, upload.fileName(), filtered);
-            queue.submit(jobId, jobDir.toString(), upload.fileName(), baseUrl, username, effectivePassword,
+            String targetName = archiveService.targetName(filtered);
+            queue.submit(jobId, jobDir.toString(), upload.fileName(), targetName,
+                    baseUrl, username, effectivePassword,
                     endpoint, removeDb, syncColumns, syncMetrics,
                     mapper.writeValueAsString(spec.selection));
             jobIds.add(jobId);

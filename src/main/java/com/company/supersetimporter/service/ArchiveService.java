@@ -147,6 +147,55 @@ public class ArchiveService {
                 parsed.rawDatasets, parsed.rawDatabases);
     }
 
+    public ArchiveData analyzeBytes(byte[] zip) {
+        try {
+            Parsed parsed = parse(zip);
+            ArchivePreview preview = toPreview("", "archive.zip", zip.length, parsed);
+            return new ArchiveData(preview, parsed.rawDashboards, parsed.rawCharts,
+                    parsed.rawDatasets, parsed.rawDatabases);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("cannot parse archive: " + e.getMessage());
+        }
+    }
+
+    /** Human-readable title of the main objects in a filtered archive (for history/log). */
+    public String targetName(byte[] zip) {
+        try {
+            Parsed p = parse(zip);
+            java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+            for (DashboardRaw d : p.dashboards) {
+                if (d.title() != null && !d.title().isBlank()) {
+                    names.add(d.title());
+                }
+            }
+            if (names.isEmpty()) {
+                for (ChartRaw c : p.charts.values()) {
+                    if (c.name() != null && !c.name().isBlank()) {
+                        names.add(c.name());
+                    }
+                }
+            }
+            if (names.isEmpty()) {
+                for (DatasetRaw d : p.datasets.values()) {
+                    if (d.tableName() != null && !d.tableName().isBlank()) {
+                        names.add(d.tableName());
+                    }
+                }
+            }
+            if (names.isEmpty()) {
+                for (DatabaseRaw d : p.databases.values()) {
+                    if (d.name() != null && !d.name().isBlank()) {
+                        names.add(d.name());
+                    }
+                }
+            }
+            String joined = String.join(", ", names);
+            return joined.length() > 990 ? joined.substring(0, 987) + "..." : joined;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public record Uploaded(String uploadId, String fileName, byte[] bytes) {
     }
 
