@@ -1,8 +1,12 @@
 package com.company.supersetimporter.controller;
 
+import com.company.supersetimporter.model.ArchivePreview;
+import com.company.supersetimporter.model.ImportRequest;
 import com.company.supersetimporter.model.Profile;
+import com.company.supersetimporter.service.ArchiveService;
 import com.company.supersetimporter.service.ImportQueueService;
 import com.company.supersetimporter.service.ProfileStore;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,21 +18,31 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 @RestController
 public class ImporterController {
 
+    private static final Set<String> ENDPOINTS = Set.of("assets", "dashboard", "chart", "dataset", "database");
+
     private final ProfileStore profileStore;
     private final ImportQueueService queue;
+    private final ArchiveService archiveService;
+    private final ObjectMapper mapper = new ObjectMapper();
 
     @Value("${app.version:dev}")
     private String version;
 
-    public ImporterController(ProfileStore profileStore, ImportQueueService queue) {
+    public ImporterController(ProfileStore profileStore, ImportQueueService queue,
+                              ArchiveService archiveService) {
         this.profileStore = profileStore;
         this.queue = queue;
+        this.archiveService = archiveService;
     }
 
     @GetMapping("/api/version")
@@ -55,44 +69,75 @@ public class ImporterController {
         return profileStore.list();
     }
 
+    // ---- archives preview ----
+
+    @PostMapping(value = "/api/archives/preview", consumes = "multipart/form-data")
+    public List<ArchivePreview> preview(@RequestParam("files") List<MultipartFile> files) {
+        return archiveService.storeAndPreview(files);
+    }
+
     // ---- import queue ----
 
     @PostMapping("/api/import")
-    public ResponseEntity<Map<String, String>> importJob(
-            @RequestParam("files") List<MultipartFile> files,
-            @RequestParam("baseUrl") String baseUrl,
-            @RequestParam("username") String username,
-            @RequestParam(value = "password", required = false) String password,
-            @RequestParam(value = "profile", required = false) String profile,
-            @RequestParam(defaultValue = "true") boolean changeType,
-            @RequestParam(defaultValue = "true") boolean removeDb) throws Exception {
-
-        if (baseUrl == null || baseUrl.isBlank()) {
+    public ResponseEntity<Map<String, Object>> importJob(@RequestBody ImportRequest req) throws Exception {
+        if (req == null) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        String baseUrl = req.baseUrl == null ? "" : req.baseUrl.trim();
+        String username = req.username == null ? "" : req.username;
+        if (baseUrl.isBlank()) {
             throw new IllegalArgumentException("base URL is required");
         }
-        if (username == null || username.isBlank()) {
+        if (username.isBlank()) {
             throw new IllegalArgumentException("username is required");
         }
 
-        String effectivePassword = password;
+        String effectivePassword = req.password;
         if (effectivePassword == null || effectivePassword.isEmpty()) {
-            if (profile == null || profile.isBlank()) {
+            if (req.profile == null || req.profile.isBlank()) {
                 throw new IllegalArgumentException("password is required (or select a saved profile)");
             }
-            Profile saved = profileStore.get(profile);
+            Profile saved = profileStore.get(req.profile);
             if (saved == null) {
-                throw new IllegalArgumentException("profile not found: " + profile);
+                throw new IllegalArgumentException("profile not found: " + req.profile);
             }
             effectivePassword = saved.getPassword();
             if (effectivePassword == null || effectivePassword.isEmpty()) {
-                throw new IllegalArgumentException("profile has no password: " + profile);
+                throw new IllegalArgumentException("profile has no password: " + req.profile);
             }
         }
 
-        queue.validateUpload(files);
+        if (req.archives == null || req.archives.isEmpty()) {
+            throw new IllegalArgumentException("no archives selected");
+        }
 
-        String jobId = queue.submit(files, baseUrl.trim(), username, effectivePassword, changeType, removeDb);
-        return ResponseEntity.accepted().body(Map.of("jobId", jobId));
+        List<String> jobIds = new ArrayList<>();
+        for (ImportRequest.ArchiveSpec spec : req.archives) {
+            if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                throw new IllegalArgumentException("uploadId is required for every archive");
+            }
+            String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+            if (!ENDPOINTS.contains(endpoint)) {
+                throw new IllegalArgumentException("unknown endpoint: " + endpoint);
+            }
+            boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
+            boolean syncColumns = "dataset".equals(endpoint) && spec.syncColumns;
+            boolean syncMetrics = "dataset".equals(endpoint) && spec.syncMetrics;
+
+            ArchiveService.Uploaded upload = archiveService.loadUpload(spec.uploadId);
+            byte[] filtered = archiveService.buildFiltered(
+                    upload.bytes(), endpoint, removeDb, syncColumns, syncMetrics, spec.selection);
+
+            String jobId = UUID.randomUUID().toString();
+            Path jobDir = archiveService.createJobArchive(jobId, upload.fileName(), filtered);
+            queue.submit(jobId, jobDir.toString(), upload.fileName(), baseUrl, username, effectivePassword,
+                    endpoint, removeDb, syncColumns, syncMetrics,
+                    mapper.writeValueAsString(spec.selection));
+            jobIds.add(jobId);
+        }
+
+        Map<String, Object> body = Map.of("jobIds", jobIds, "jobId", jobIds.get(0));
+        return ResponseEntity.accepted().body(body);
     }
 
     @GetMapping("/api/jobs")

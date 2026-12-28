@@ -15,6 +15,11 @@ public class Job {
     private boolean changeType;
     private boolean removeDb;
     private String archiveDir;
+    private String fileName;
+    private String endpoint;
+    private boolean syncColumns;
+    private boolean syncMetrics;
+    private String selectionJson;
     private String error;
     private String createdAt;
     private String startedAt;
@@ -84,6 +89,47 @@ public class Job {
 
     public void setArchiveDir(String archiveDir) {
         this.archiveDir = archiveDir;
+    }
+
+    public String getFileName() {
+        return fileName;
+    }
+
+    public void setFileName(String fileName) {
+        this.fileName = fileName;
+    }
+
+    public String getEndpoint() {
+        return endpoint;
+    }
+
+    public void setEndpoint(String endpoint) {
+        this.endpoint = endpoint;
+    }
+
+    public boolean isSyncColumns() {
+        return syncColumns;
+    }
+
+    public void setSyncColumns(boolean syncColumns) {
+        this.syncColumns = syncColumns;
+    }
+
+    public boolean isSyncMetrics() {
+        return syncMetrics;
+    }
+
+    public void setSyncMetrics(boolean syncMetrics) {
+        this.syncMetrics = syncMetrics;
+    }
+
+    @JsonIgnore
+    public String getSelectionJson() {
+        return selectionJson;
+    }
+
+    public void setSelectionJson(String selectionJson) {
+        this.selectionJson = selectionJson;
     }
 
     public String getError() {

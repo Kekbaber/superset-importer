@@ -4,7 +4,6 @@ import com.company.supersetimporter.model.Job;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
@@ -14,9 +13,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -25,8 +26,8 @@ import java.util.stream.Stream;
 
 /**
  * Sequential import queue: one job at a time (FIFO). Each job is persisted to
- * SQLite (history), its archives are kept under {@code uploads/}, and a copy of
- * the log is written to {@code logs/}.
+ * H2 (history), its filtered archive is kept under {@code uploads/{jobId}/},
+ * and a copy of the log is written to {@code logs/}.
  */
 @Service
 public class ImportQueueService {
@@ -39,27 +40,18 @@ public class ImportQueueService {
     private final Path logsDir;
     private final int retentionJobs;
     private final int retentionDays;
-    private final int maxFiles;
-    private final int maxEntries;
-    private final long maxUncompressedBytes;
 
     public ImportQueueService(
             JobStore store,
             @Value("${importer.uploads-dir:./data/uploads}") String uploads,
             @Value("${importer.logs-dir:./data/logs}") String logs,
             @Value("${importer.retention-jobs:50}") int retentionJobs,
-            @Value("${importer.retention-days:30}") int retentionDays,
-            @Value("${importer.max-files:100}") int maxFiles,
-            @Value("${importer.max-zip-entries:1000}") int maxEntries,
-            @Value("${importer.max-uncompressed-mb:500}") int maxUncompressedMb) {
+            @Value("${importer.retention-days:30}") int retentionDays) {
         this.store = store;
         this.uploadsDir = Path.of(uploads).toAbsolutePath().normalize();
         this.logsDir = Path.of(logs).toAbsolutePath().normalize();
         this.retentionJobs = retentionJobs;
         this.retentionDays = retentionDays;
-        this.maxFiles = maxFiles;
-        this.maxEntries = maxEntries;
-        this.maxUncompressedBytes = maxUncompressedMb * 1024L * 1024L;
         try {
             Files.createDirectories(uploadsDir);
             Files.createDirectories(logsDir);
@@ -69,52 +61,23 @@ public class ImportQueueService {
         cleanup();
     }
 
-    /** Pre-flight validation of uploaded archives before a job is queued. */
-    public void validateUpload(List<MultipartFile> files) {
-        if (files == null || files.isEmpty()) {
-            throw new IllegalArgumentException("no files uploaded");
-        }
-        if (files.size() > maxFiles) {
-            throw new IllegalArgumentException("too many files (limit " + maxFiles + ")");
-        }
-        for (MultipartFile f : files) {
-            String n = f.getOriginalFilename();
-            if (n == null || !n.toLowerCase().endsWith(".zip")) {
-                throw new IllegalArgumentException("not a .zip file: " + n);
-            }
-            if (f.isEmpty()) {
-                throw new IllegalArgumentException("empty file: " + n);
-            }
-            try {
-                ZipProcessor.validate(f.getBytes(), maxEntries, maxUncompressedBytes);
-            } catch (IOException e) {
-                throw new IllegalArgumentException(n + ": " + e.getMessage());
-            }
-        }
-    }
-
-    public String submit(List<MultipartFile> files, String baseUrl, String username, String password,
-                         boolean changeType, boolean removeDb) throws IOException {
-        String id = UUID.randomUUID().toString();
-        Path dir = uploadsDir.resolve(id);
-        Files.createDirectories(dir);
-        for (MultipartFile f : files) {
-            String name = sanitize(f.getOriginalFilename());
-            if (name == null || name.isBlank()) {
-                name = "upload.zip";
-            }
-            f.transferTo(dir.resolve(name).toFile());
-        }
-
+    public String submit(String id, String archiveDir, String fileName, String baseUrl,
+                         String username, String password,
+                         String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
+                         String selectionJson) {
         Job job = new Job();
         job.setId(id);
         job.setStatus("QUEUED");
         job.setBaseUrl(baseUrl);
         job.setUsername(username);
         job.setPassword(password);
-        job.setChangeType(changeType);
+        job.setArchiveDir(archiveDir);
+        job.setFileName(fileName);
+        job.setEndpoint(endpoint);
         job.setRemoveDb(removeDb);
-        job.setArchiveDir(dir.toString());
+        job.setSyncColumns(syncColumns);
+        job.setSyncMetrics(syncMetrics);
+        job.setSelectionJson(selectionJson);
         job.setCreatedAt(JobStore.now());
         store.insert(job);
 
@@ -140,9 +103,13 @@ public class ImportQueueService {
         job.setBaseUrl(old.getBaseUrl());
         job.setUsername(old.getUsername());
         job.setPassword(old.getPassword());
-        job.setChangeType(old.isChangeType());
+        job.setArchiveDir(old.getArchiveDir()); // reuse saved filtered archive
+        job.setFileName(old.getFileName());
+        job.setEndpoint(old.getEndpoint());
         job.setRemoveDb(old.isRemoveDb());
-        job.setArchiveDir(old.getArchiveDir()); // reuse saved archives
+        job.setSyncColumns(old.isSyncColumns());
+        job.setSyncMetrics(old.isSyncMetrics());
+        job.setSelectionJson(old.getSelectionJson());
         job.setCreatedAt(JobStore.now());
         store.insert(job);
 
@@ -165,6 +132,10 @@ public class ImportQueueService {
             String csrf = client.fetchCsrf(job.getBaseUrl(), token);
             log(job, "CSRF token OK");
 
+            String endpoint = job.getEndpoint() == null ? "assets" : job.getEndpoint();
+            log(job, "Endpoint: " + endpoint
+                    + (job.getFileName() != null ? " | archive: " + job.getFileName() : ""));
+
             List<Path> files = listZips(Path.of(job.getArchiveDir()));
             if (files.isEmpty()) {
                 log(job, "WARN: no ZIP archives found in the job folder");
@@ -172,11 +143,8 @@ public class ImportQueueService {
             for (Path f : files) {
                 log(job, "--- " + f.getFileName() + " ---");
                 byte[] zip = Files.readAllBytes(f);
-                if (job.isChangeType() || job.isRemoveDb()) {
-                    zip = ZipProcessor.process(zip, job.isChangeType(), job.isRemoveDb(),
-                            maxEntries, maxUncompressedBytes);
-                }
-                client.importZip(job.getBaseUrl(), token, csrf, zip, job.isRemoveDb());
+                client.importArchive(job.getBaseUrl(), token, csrf, zip, endpoint,
+                        job.isRemoveDb(), job.isSyncColumns(), job.isSyncMetrics());
                 log(job, "OK: " + f.getFileName());
             }
             job.setStatus("DONE");
@@ -266,8 +234,11 @@ public class ImportQueueService {
         m.put("status", job.getStatus());
         m.put("baseUrl", job.getBaseUrl());
         m.put("username", job.getUsername());
-        m.put("changeType", job.isChangeType());
+        m.put("fileName", job.getFileName());
+        m.put("endpoint", job.getEndpoint() == null ? "assets" : job.getEndpoint());
         m.put("removeDb", job.isRemoveDb());
+        m.put("syncColumns", job.isSyncColumns());
+        m.put("syncMetrics", job.isSyncMetrics());
         m.put("error", job.getError());
         m.put("createdAt", job.getCreatedAt());
         m.put("startedAt", job.getStartedAt());
@@ -290,13 +261,6 @@ public class ImportQueueService {
         }
     }
 
-    private String sanitize(String name) {
-        if (name == null) {
-            return null;
-        }
-        return name.replaceAll("[^a-zA-Z0-9._-]", "_");
-    }
-
     private String message(Exception e) {
         String m = e.getMessage();
         return m != null && !m.isBlank() ? m : e.getClass().getSimpleName();
@@ -304,18 +268,36 @@ public class ImportQueueService {
 
     /**
      * Drop archives and log files of jobs older than the configured retention
-     * window (or beyond the newest N). DB history rows are kept.
+     * window (or beyond the newest N). DB history rows are kept. Orphaned preview
+     * uploads (never imported) older than the retention window are also removed.
      */
     private void cleanup() {
         try {
             List<Job> jobs = store.list(10000);
+            Set<String> usedDirs = new HashSet<>();
             for (int i = 0; i < jobs.size(); i++) {
                 Job j = jobs.get(i);
+                if (j.getArchiveDir() != null) {
+                    usedDirs.add(Path.of(j.getArchiveDir()).toAbsolutePath().normalize().toString());
+                }
                 boolean tooMany = i >= retentionJobs;
                 boolean tooOld = olderThanDays(j, retentionDays);
                 if (tooMany || tooOld) {
                     deleteDir(Path.of(j.getArchiveDir() == null ? "" : j.getArchiveDir()));
                     deleteFile(logsDir.resolve("job-" + j.getId() + ".log"));
+                }
+            }
+            // Remove orphan upload dirs (previewed but never turned into a job).
+            try (Stream<Path> s = Files.list(uploadsDir)) {
+                for (Path dir : s.filter(Files::isDirectory).toList()) {
+                    String norm = dir.toAbsolutePath().normalize().toString();
+                    if (usedDirs.contains(norm)) {
+                        continue;
+                    }
+                    long ageMs = System.currentTimeMillis() - Files.getLastModifiedTime(dir).toMillis();
+                    if (ageMs > retentionDays * 24L * 3600L * 1000L) {
+                        deleteDir(dir);
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -334,6 +316,9 @@ public class ImportQueueService {
     }
 
     private void deleteDir(Path dir) {
+        if (dir == null || dir.toString().isBlank() || !Files.exists(dir)) {
+            return;
+        }
         try (Stream<Path> s = Files.walk(dir)) {
             s.sorted(Comparator.reverseOrder()).forEach(p -> {
                 try {

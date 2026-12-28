@@ -59,6 +59,11 @@ public class JobStore {
                         change_type INTEGER,
                         remove_db INTEGER,
                         archive_dir VARCHAR(512),
+                        file_name VARCHAR(512),
+                        endpoint VARCHAR(32),
+                        sync_columns INTEGER DEFAULT 0,
+                        sync_metrics INTEGER DEFAULT 0,
+                        selection CLOB,
                         error VARCHAR(2000),
                         log CLOB,
                         created_at VARCHAR(32),
@@ -66,6 +71,20 @@ public class JobStore {
                         finished_at VARCHAR(32)
                     )
                     """);
+            // Migrations for databases created by older versions.
+            for (String ddl : new String[]{
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS file_name VARCHAR(512)",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS endpoint VARCHAR(32)",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_columns INTEGER DEFAULT 0",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_metrics INTEGER DEFAULT 0",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection CLOB"
+            }) {
+                try {
+                    s.execute(ddl);
+                } catch (SQLException ignored) {
+                    // column already exists
+                }
+            }
             // Jobs left queued/running when the container stopped are interrupted.
             s.execute("UPDATE jobs SET status='INTERRUPTED' WHERE status IN ('QUEUED','RUNNING')");
         }
@@ -75,8 +94,9 @@ public class JobStore {
         String sql = """
                 MERGE INTO jobs
                     (id, status, base_url, username, password, change_type, remove_db, archive_dir,
+                     file_name, endpoint, sync_columns, sync_metrics, selection,
                      error, log, created_at, started_at, finished_at)
-                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, job);
@@ -99,11 +119,16 @@ public class JobStore {
         ps.setInt(6, job.isChangeType() ? 1 : 0);
         ps.setInt(7, job.isRemoveDb() ? 1 : 0);
         ps.setString(8, job.getArchiveDir());
-        ps.setString(9, job.getError());
-        ps.setString(10, String.join("\n", job.getLog()));
-        ps.setString(11, job.getCreatedAt());
-        ps.setString(12, job.getStartedAt());
-        ps.setString(13, job.getFinishedAt());
+        ps.setString(9, job.getFileName());
+        ps.setString(10, job.getEndpoint() == null ? "assets" : job.getEndpoint());
+        ps.setInt(11, job.isSyncColumns() ? 1 : 0);
+        ps.setInt(12, job.isSyncMetrics() ? 1 : 0);
+        ps.setString(13, job.getSelectionJson());
+        ps.setString(14, job.getError());
+        ps.setString(15, String.join("\n", job.getLog()));
+        ps.setString(16, job.getCreatedAt());
+        ps.setString(17, job.getStartedAt());
+        ps.setString(18, job.getFinishedAt());
     }
 
     public synchronized Job get(String id) {
@@ -144,6 +169,12 @@ public class JobStore {
         job.setChangeType(rs.getInt("change_type") == 1);
         job.setRemoveDb(rs.getInt("remove_db") == 1);
         job.setArchiveDir(rs.getString("archive_dir"));
+        job.setFileName(rs.getString("file_name"));
+        String endpoint = rs.getString("endpoint");
+        job.setEndpoint(endpoint == null ? "assets" : endpoint);
+        job.setSyncColumns(rs.getInt("sync_columns") == 1);
+        job.setSyncMetrics(rs.getInt("sync_metrics") == 1);
+        job.setSelectionJson(rs.getString("selection"));
         job.setError(rs.getString("error"));
         String log = rs.getString("log");
         if (log != null && !log.isEmpty()) {

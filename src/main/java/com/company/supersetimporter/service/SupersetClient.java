@@ -83,14 +83,55 @@ public class SupersetClient {
         return csrf;
     }
 
-    public void importZip(String baseUrl, String token, String csrf, byte[] zip, boolean sparse)
-            throws Exception {
+    public void importArchive(String baseUrl, String token, String csrf, byte[] zip,
+                              String endpoint, boolean sparse, boolean syncColumns,
+                              boolean syncMetrics) throws Exception {
+        String ep = endpoint == null ? "assets" : endpoint;
+        String path;
+        String fileField;
+        Map<String, String> fields = new java.util.LinkedHashMap<>();
+        switch (ep) {
+            case "dashboard" -> {
+                path = "/api/v1/dashboard/import/";
+                fileField = "formData";
+                fields.put("overwrite", "true");
+            }
+            case "chart" -> {
+                path = "/api/v1/chart/import/";
+                fileField = "formData";
+                fields.put("overwrite", "true");
+            }
+            case "dataset" -> {
+                path = "/api/v1/dataset/import/";
+                fileField = "formData";
+                fields.put("overwrite", "true");
+                if (syncColumns) {
+                    fields.put("sync_columns", "true");
+                }
+                if (syncMetrics) {
+                    fields.put("sync_metrics", "true");
+                }
+            }
+            case "database" -> {
+                path = "/api/v1/database/import/";
+                fileField = "formData";
+                fields.put("overwrite", "true");
+            }
+            default -> {
+                path = "/api/v1/assets/import/";
+                fileField = "bundle";
+                if (sparse) {
+                    fields.put("sparse", "true");
+                }
+            }
+        }
+
         String boundary = "----SupersetImporter" + UUID.randomUUID();
-        byte[] body = buildMultipart(boundary, zip, sparse);
+        byte[] body = buildMultipart(boundary, fileField, zip, fields);
 
         HttpResponse<String> resp = http.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(base(baseUrl) + "/api/v1/assets/import/"))
+                        .uri(URI.create(base(baseUrl) + path))
                         .header("Authorization", "Bearer " + token)
                         .header("X-CSRFToken", csrf)
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
@@ -111,7 +152,8 @@ public class SupersetClient {
         }
     }
 
-    private byte[] buildMultipart(String boundary, byte[] zip, boolean sparse) throws IOException {
+    private byte[] buildMultipart(String boundary, String fileField, byte[] zip,
+                                  Map<String, String> fields) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] crlf = "\r\n".getBytes(StandardCharsets.UTF_8);
         byte[] dash = "--".getBytes(StandardCharsets.UTF_8);
@@ -119,19 +161,21 @@ public class SupersetClient {
         out.write(dash);
         out.write(boundary.getBytes(StandardCharsets.UTF_8));
         out.write(crlf);
-        out.write("Content-Disposition: form-data; name=\"bundle\"; filename=\"export.zip\"\r\n"
+        out.write(("Content-Disposition: form-data; name=\"" + fileField + "\"; filename=\"export.zip\"\r\n")
                 .getBytes(StandardCharsets.UTF_8));
         out.write("Content-Type: application/zip\r\n\r\n".getBytes(StandardCharsets.UTF_8));
         out.write(zip);
         out.write(crlf);
 
-        out.write(dash);
-        out.write(boundary.getBytes(StandardCharsets.UTF_8));
-        out.write(crlf);
-        out.write("Content-Disposition: form-data; name=\"sparse\"\r\n\r\n"
-                .getBytes(StandardCharsets.UTF_8));
-        out.write((sparse ? "true" : "false").getBytes(StandardCharsets.UTF_8));
-        out.write(crlf);
+        for (Map.Entry<String, String> f : fields.entrySet()) {
+            out.write(dash);
+            out.write(boundary.getBytes(StandardCharsets.UTF_8));
+            out.write(crlf);
+            out.write(("Content-Disposition: form-data; name=\"" + f.getKey() + "\"\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            out.write(f.getValue().getBytes(StandardCharsets.UTF_8));
+            out.write(crlf);
+        }
 
         out.write(dash);
         out.write(boundary.getBytes(StandardCharsets.UTF_8));

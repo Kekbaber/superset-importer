@@ -8,11 +8,12 @@
         :root { --bg:#f4f6f9; --panel:#fff; --border:#dfe3e8; --text:#1a1f27; --muted:#667085; --accent:#1985a0; --ok:#1d8a4f; --err:#b3261e; }
         * { box-sizing:border-box; }
         body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
-        .wrap { max-width:960px; margin:20px auto; padding:0 16px; }
+        .wrap { max-width:1000px; margin:20px auto; padding:0 16px; }
         .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
         h1 { font-size:20px; margin:0; }
         .ver { font-size:12px; color:var(--muted); font-weight:400; margin-left:8px; }
         .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
+        .archive-card { border-top:3px solid var(--accent); }
         .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
         label { color:var(--muted); font-size:13px; min-width:70px; }
         input[type=text], input[type=password], select { padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
@@ -20,9 +21,10 @@
         button { padding:8px 14px; border:1px solid var(--border); border-radius:6px; background:#fff; cursor:pointer; font-size:14px; }
         button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
         button:disabled { opacity:.5; cursor:not-allowed; }
+        button.mini { padding:2px 8px; font-size:12px; }
         .files { list-style:none; padding:0; margin:8px 0; }
-        .files li { display:flex; gap:8px; align-items:center; padding:4px 0; font-size:13px; }
         .check { display:flex; gap:6px; align-items:center; font-size:14px; margin-bottom:6px; }
+        .check-inline { display:flex; gap:6px; align-items:center; font-size:13px; min-width:auto; color:var(--text); }
         #log { background:#111; color:#d7e2ee; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
         .hint { color:var(--muted); font-size:12px; }
         table.hist { width:100%; border-collapse:collapse; font-size:13px; }
@@ -32,6 +34,16 @@
         .b-RUNNING { background:var(--accent); } .b-QUEUED { background:#8a8f98; } .b-INTERRUPTED { background:#8a8f98; }
         .hist-actions button { padding:3px 8px; font-size:12px; }
         .status-line { color:var(--muted); font-size:13px; margin-bottom:6px; }
+        .arc-head { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+        .arc-head .name { font-weight:600; }
+        .tree { border:1px solid var(--border); border-radius:6px; padding:10px 12px; }
+        .tree-group { margin-bottom:8px; }
+        .tree-group:last-child { margin-bottom:0; }
+        .tree-title { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:4px; }
+        .tree-item { display:flex; gap:8px; align-items:flex-start; font-size:13px; padding:2px 0; }
+        .tree-item .sub { color:var(--muted); font-size:11px; }
+        .tree-item label { min-width:0; color:var(--text); display:block; }
+        .opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
     </style>
 </head>
 <body>
@@ -71,17 +83,14 @@
             <input type="file" id="fileInput" multiple accept=".zip">
             <button id="clearBtn">Очистить</button>
         </div>
-        <ul class="files" id="fileList"></ul>
-        <div class="check">
-            <input type="checkbox" id="changeType" checked>
-            <label for="changeType" style="min-width:auto">Сменить <code>type</code> на assets</label>
-        </div>
-        <div class="check">
-            <input type="checkbox" id="removeDb" checked>
-            <label for="removeDb" style="min-width:auto">Не трогать БД (удалить databases/, sparse=true)</label>
-        </div>
+        <div class="hint" id="analyzeHint"></div>
+    </div>
+
+    <div id="archives"></div>
+
+    <div class="card">
         <button class="primary" id="importBtn">Импортировать</button>
-        <div class="status-line" id="statusLine"></div>
+        <div class="status-line" id="statusLine" style="margin-top:8px"></div>
     </div>
 
     <div class="card">
@@ -92,7 +101,7 @@
     <div class="card">
         <div class="hint" style="margin-bottom:6px">История:</div>
         <table class="hist" id="histTable">
-            <thead><tr><th>Время</th><th>Статус</th><th>base URL</th><th>Действия</th></tr></thead>
+            <thead><tr><th>Время</th><th>Статус</th><th>Архив</th><th>Тип</th><th>base URL</th><th>Действия</th></tr></thead>
             <tbody></tbody>
         </table>
     </div>
@@ -100,10 +109,23 @@
 
 <script>
     const $ = id => document.getElementById(id);
-    const files = [];
-    let profilePasswordSaved = false;
+    let archives = [];
     let activeProfile = '';
-    let polling = false;
+    let uploading = false;
+
+    const EP_LABELS = {
+        assets: 'Assets (полная перезапись)',
+        dashboard: 'Только дашборды',
+        chart: 'Только чарты',
+        dataset: 'Только датасеты',
+        database: 'Только БД'
+    };
+    const GROUPS = {
+        dashboards: 'Дашборды',
+        charts: 'Чарты',
+        datasets: 'Датасеты',
+        databases: 'Базы данных'
+    };
 
     function csrfToken() {
         const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -118,11 +140,30 @@
         if (res.status === 401) { location.href = '/login.html'; throw new Error('unauthorized'); }
         return res;
     }
-
+    async function errorText(res) {
+        try {
+            const j = await res.json();
+            return j.error || JSON.stringify(j);
+        } catch (e) {
+            return res.status + ' ' + res.statusText;
+        }
+    }
     function appendLog(line) {
         const el = $('log');
         el.textContent += line + '\n';
         el.scrollTop = el.scrollHeight;
+    }
+    function short(s) {
+        return s ? s.substring(0, 8) : '—';
+    }
+
+    // ---- version ----
+    async function loadVersion() {
+        try {
+            const res = await api('/api/version');
+            const data = await res.json();
+            if (data.version) $('version').textContent = 'v' + data.version;
+        } catch (e) { /* ignore */ }
     }
 
     // ---- profiles ----
@@ -137,15 +178,6 @@
             sel.appendChild(opt);
         });
     }
-    async function errorText(res) {
-        try {
-            const j = await res.json();
-            return j.error || JSON.stringify(j);
-        } catch (e) {
-            return res.status + ' ' + res.statusText;
-        }
-    }
-
     $('saveBtn').onclick = async () => {
         const p = { name: $('name').value, baseUrl: $('baseUrl').value, username: $('username').value, password: $('password').value };
         if (!p.name) { appendLog('Укажите имя профиля'); return; }
@@ -154,7 +186,6 @@
         appendLog("Профиль '" + p.name + "' сохранён");
         activeProfile = p.name;
         if ($('password').value) {
-            profilePasswordSaved = true;
             $('password').value = '';
             $('password').placeholder = 'сохранён — оставьте пустым';
         }
@@ -171,7 +202,6 @@
             $('username').value = p.username;
             $('password').value = '';
             $('password').placeholder = 'сохранён — оставьте пустым';
-            profilePasswordSaved = true;
             activeProfile = p.name;
         }
     };
@@ -184,43 +214,285 @@
         loadProfiles();
     };
 
-    // ---- files ----
-    $('fileInput').onchange = () => {
-        for (const f of $('fileInput').files) if (!files.some(x => x.name === f.name)) files.push(f);
-        $('fileInput').value = '';
-        renderFiles();
-    };
-    $('clearBtn').onclick = () => { files.length = 0; renderFiles(); };
-    function renderFiles() {
-        $('fileList').innerHTML = '';
-        files.forEach((f, i) => {
-            const li = document.createElement('li');
-            li.textContent = f.name;
-            const b = document.createElement('button');
-            b.textContent = '✕';
-            b.onclick = () => { files.splice(i, 1); renderFiles(); };
-            li.appendChild(b);
-            $('fileList').appendChild(li);
+    // ---- archives model ----
+    function makeArchive(preview) {
+        const a = {
+            preview,
+            endpoint: 'assets',
+            removeDb: true,
+            syncColumns: false,
+            syncMetrics: false,
+            selection: { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() }
+        };
+        applyEndpointDefaults(a);
+        return a;
+    }
+
+    function addDependencies(a) {
+        const p = a.preview;
+        const sel = a.selection;
+        const charts = new Map(p.charts.map(c => [c.uuid, c]));
+        const datasets = new Map(p.datasets.map(d => [d.uuid, d]));
+        const dbs = new Map(p.databases.map(d => [d.uuid, d]));
+        const skipDb = a.endpoint === 'assets' && a.removeDb;
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const d of p.dashboards) {
+                if (sel.dashboards.has(d.uuid)) {
+                    for (const cu of (d.chartUuids || [])) {
+                        if (charts.has(cu) && !sel.charts.has(cu)) { sel.charts.add(cu); changed = true; }
+                    }
+                }
+            }
+            for (const c of p.charts) {
+                if (sel.charts.has(c.uuid) && c.datasetUuid && datasets.has(c.datasetUuid) && !sel.datasets.has(c.datasetUuid)) {
+                    sel.datasets.add(c.datasetUuid); changed = true;
+                }
+            }
+            if (!skipDb) {
+                for (const ds of p.datasets) {
+                    if (sel.datasets.has(ds.uuid) && ds.databaseUuid && dbs.has(ds.databaseUuid) && !sel.databases.has(ds.databaseUuid)) {
+                        sel.databases.add(ds.databaseUuid); changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    function pruneUp(a) {
+        const p = a.preview;
+        const sel = a.selection;
+        const skipDb = a.endpoint === 'assets' && a.removeDb;
+        const charts = new Map(p.charts.map(c => [c.uuid, c]));
+        const datasets = new Map(p.datasets.map(d => [d.uuid, d]));
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const d of p.dashboards) {
+                if (sel.dashboards.has(d.uuid) && (d.chartUuids || []).some(cu => !sel.charts.has(cu))) {
+                    sel.dashboards.delete(d.uuid); changed = true;
+                }
+            }
+            for (const c of p.charts) {
+                if (sel.charts.has(c.uuid) && c.datasetUuid && !sel.datasets.has(c.datasetUuid)) {
+                    sel.charts.delete(c.uuid); changed = true;
+                }
+            }
+            if (!skipDb) {
+                for (const ds of p.datasets) {
+                    if (sel.datasets.has(ds.uuid) && ds.databaseUuid && !sel.databases.has(ds.databaseUuid)) {
+                        sel.datasets.delete(ds.uuid); changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    function applyEndpointDefaults(a) {
+        const p = a.preview;
+        a.selection = { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() };
+        if (a.endpoint === 'assets') {
+            p.dashboards.forEach(d => a.selection.dashboards.add(d.uuid));
+            p.charts.forEach(c => a.selection.charts.add(c.uuid));
+            p.datasets.forEach(d => a.selection.datasets.add(d.uuid));
+            if (!a.removeDb) p.databases.forEach(d => a.selection.databases.add(d.uuid));
+        } else if (a.endpoint === 'dashboard') {
+            p.dashboards.forEach(d => a.selection.dashboards.add(d.uuid));
+        } else if (a.endpoint === 'chart') {
+            p.charts.forEach(c => a.selection.charts.add(c.uuid));
+        } else if (a.endpoint === 'dataset') {
+            p.datasets.forEach(d => a.selection.datasets.add(d.uuid));
+        } else if (a.endpoint === 'database') {
+            p.databases.forEach(d => a.selection.databases.add(d.uuid));
+        }
+        addDependencies(a);
+    }
+
+    function visibleGroups(a) {
+        switch (a.endpoint) {
+            case 'dashboard': return ['dashboards'];
+            case 'chart': return ['charts'];
+            case 'dataset': return ['datasets'];
+            case 'database': return ['databases'];
+            default: return ['dashboards', 'charts', 'datasets', 'databases'];
+        }
+    }
+
+    function itemLabel(kind, item) {
+        if (kind === 'dashboards') return item.title || '(без названия)';
+        if (kind === 'charts') return item.name || item.uuid;
+        if (kind === 'datasets') return item.tableName || item.uuid;
+        return item.name || item.uuid;
+    }
+    function itemSub(kind, item) {
+        if (kind === 'dashboards') return short(item.uuid) + ' · чартов: ' + item.chartCount;
+        if (kind === 'charts') return short(item.uuid) + ' · ' + (item.vizType || '—');
+        if (kind === 'datasets') return short(item.uuid) + (item.databaseUuid ? ' · БД ' + short(item.databaseUuid) : '');
+        return short(item.uuid);
+    }
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderArchives() {
+        const root = $('archives');
+        root.innerHTML = '';
+        archives.forEach(a => {
+            const p = a.preview;
+            const card = document.createElement('div');
+            card.className = 'card archive-card';
+            card.dataset.upload = p.uploadId;
+
+            const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
+                `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+            let opts = `<select data-role="endpoint">${epOptions}</select>`;
+            if (a.endpoint === 'assets') {
+                opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
+            }
+            if (a.endpoint === 'dataset') {
+                opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
+                opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
+            }
+
+            let groupsHtml = '';
+            for (const kind of visibleGroups(a)) {
+                const items = p[kind] || [];
+                if (!items.length) continue;
+                const rows = items.map(item => {
+                    const checked = a.selection[kind].has(item.uuid) ? ' checked' : '';
+                    return `<div class="tree-item">
+                        <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
+                        <label><span>${esc(itemLabel(kind, item))}</span>
+                        <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
+                    </div>`;
+                }).join('');
+                groupsHtml += `<div class="tree-group"><div class="tree-title">${GROUPS[kind]} (${items.length})</div>${rows}</div>`;
+            }
+            if (!groupsHtml) groupsHtml = '<div class="hint">В архиве нет выбранных типов сущностей</div>';
+
+            card.innerHTML = `
+                <div class="arc-head">
+                    <span class="name">${esc(p.fileName)}</span>
+                    <span class="hint">${(p.size / 1024).toFixed(1)} КБ · metadata type: ${esc(p.metadataType || '—')}</span>
+                    <button class="mini" data-role="remove">✕</button>
+                </div>
+                <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
+                <div class="tree">${groupsHtml}</div>
+            `;
+            root.appendChild(card);
         });
     }
 
+    // ---- archive events ----
+    $('archives').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-role="remove"]');
+        if (!btn) return;
+        const uploadId = btn.closest('[data-upload]').dataset.upload;
+        archives = archives.filter(a => a.preview.uploadId !== uploadId);
+        renderArchives();
+    });
+
+    $('archives').addEventListener('change', e => {
+        const card = e.target.closest('[data-upload]');
+        if (!card) return;
+        const a = archives.find(x => x.preview.uploadId === card.dataset.upload);
+        if (!a) return;
+        const role = e.target.dataset.role;
+        if (role === 'endpoint') {
+            a.endpoint = e.target.value;
+            applyEndpointDefaults(a);
+            renderArchives();
+        } else if (role === 'removeDb') {
+            a.removeDb = e.target.checked;
+            if (a.removeDb) a.selection.databases.clear();
+            addDependencies(a);
+            renderArchives();
+        } else if (role === 'syncColumns') {
+            a.syncColumns = e.target.checked;
+        } else if (role === 'syncMetrics') {
+            a.syncMetrics = e.target.checked;
+        } else if (role === 'item') {
+            const kind = e.target.dataset.kind;
+            const uuid = e.target.dataset.uuid;
+            if (e.target.checked) {
+                a.selection[kind].add(uuid);
+                addDependencies(a);
+            } else {
+                a.selection[kind].delete(uuid);
+                pruneUp(a);
+            }
+            renderArchives();
+        }
+    });
+
+    // ---- upload / preview ----
+    $('fileInput').onchange = async () => {
+        const picked = [...$('fileInput').files];
+        $('fileInput').value = '';
+        if (!picked.length) return;
+        uploading = true;
+        $('analyzeHint').textContent = 'Анализ архивов...';
+        try {
+            const fd = new FormData();
+            picked.forEach(f => fd.append('files', f));
+            const res = await api('/api/archives/preview', { method: 'POST', body: fd });
+            if (!res.ok) {
+                appendLog('Ошибка анализа: ' + await errorText(res));
+                $('analyzeHint').textContent = '';
+                return;
+            }
+            const previews = await res.json();
+            previews.forEach(p => archives.push(makeArchive(p)));
+            renderArchives();
+            $('analyzeHint').textContent = '';
+            appendLog('Проанализировано архивов: ' + previews.length);
+        } catch (e) {
+            appendLog('Ошибка запроса: ' + e);
+            $('analyzeHint').textContent = '';
+        } finally {
+            uploading = false;
+        }
+    };
+
+    $('clearBtn').onclick = () => { archives = []; renderArchives(); };
+
     // ---- import ----
     $('importBtn').onclick = async () => {
-        if (!files.length) { appendLog('Не выбрано ни одного архива'); return; }
-        const fd = new FormData();
-        fd.append('baseUrl', $('baseUrl').value);
-        fd.append('username', $('username').value);
-        fd.append('password', $('password').value);
-        if (activeProfile) fd.append('profile', activeProfile);
-        fd.append('changeType', $('changeType').checked);
-        fd.append('removeDb', $('removeDb').checked);
-        files.forEach(f => fd.append('files', f));
+        if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
+        const body = {
+            baseUrl: $('baseUrl').value,
+            username: $('username').value,
+            password: $('password').value,
+            profile: activeProfile || null,
+            archives: archives.map(a => ({
+                uploadId: a.preview.uploadId,
+                endpoint: a.endpoint,
+                removeDb: a.endpoint === 'assets' ? a.removeDb : false,
+                syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
+                syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
+                selection: {
+                    dashboards: [...a.selection.dashboards],
+                    charts: [...a.selection.charts],
+                    datasets: [...a.selection.datasets],
+                    databases: [...a.selection.databases]
+                }
+            }))
+        };
 
         $('importBtn').disabled = true;
         $('log').textContent = '';
         $('statusLine').textContent = 'Постановка в очередь...';
         try {
-            const res = await api('/api/import', { method: 'POST', body: fd });
+            const res = await api('/api/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
             if (!res.ok) {
                 appendLog('Ошибка: ' + await errorText(res));
                 $('importBtn').disabled = false;
@@ -228,7 +500,7 @@
                 return;
             }
             const data = await res.json();
-            pollJob(data.jobId);
+            pollJobs(data.jobIds || []);
         } catch (e) {
             appendLog('Ошибка запроса: ' + e);
             $('importBtn').disabled = false;
@@ -236,31 +508,42 @@
         }
     };
 
-    function pollJob(jobId) {
-        let since = 0;
+    function pollJobs(jobIds) {
+        if (!jobIds.length) { $('importBtn').disabled = false; return; }
         $('log').textContent = '';
-        $('statusLine').textContent = 'Задача ' + jobId;
-        async function poll() {
-            try {
-                const res = await api('/api/jobs/' + jobId + '?since=' + since);
-                const j = await res.json();
-                j.log.forEach(appendLog);
-                since = j.totalLines;
-                $('statusLine').textContent = 'Задача ' + jobId + ' — ' + j.status;
-                if (!j.finished) {
-                    setTimeout(poll, 1000);
-                } else {
-                    $('importBtn').disabled = false;
-                    if (j.status === 'DONE') appendLog('✅ Завершено успешно');
-                    else appendLog('❌ ' + j.status + (j.error ? ': ' + j.error : ''));
-                    $('statusLine').textContent = 'Задача ' + jobId + ' — ' + j.status;
-                    loadHistory();
-                }
-            } catch (e) {
-                setTimeout(poll, 2000);
+        const since = {};
+        const done = {};
+        jobIds.forEach(id => since[id] = 0);
+        $('statusLine').textContent = `В очереди: ${jobIds.length} задач(и)`;
+        async function tick() {
+            for (const id of jobIds) {
+                if (done[id]) continue;
+                try {
+                    const res = await api('/api/jobs/' + id + '?since=' + since[id]);
+                    if (!res.ok) continue;
+                    const j = await res.json();
+                    (j.log || []).forEach(appendLog);
+                    since[id] = j.totalLines;
+                    if (j.finished) {
+                        done[id] = true;
+                        if (j.status === 'DONE') {
+                            appendLog('✅ ' + (j.fileName || id) + ' — DONE');
+                        } else {
+                            appendLog('❌ ' + (j.fileName || id) + ' — ' + j.status + (j.error ? ': ' + j.error : ''));
+                        }
+                    }
+                } catch (e) { /* retry on next tick */ }
+            }
+            const finishedCount = Object.keys(done).length;
+            $('statusLine').textContent = `Завершено ${finishedCount} из ${jobIds.length}`;
+            if (finishedCount < jobIds.length) {
+                setTimeout(tick, 1000);
+            } else {
+                $('importBtn').disabled = false;
+                loadHistory();
             }
         }
-        poll();
+        tick();
     }
 
     // ---- history ----
@@ -271,9 +554,11 @@
         tbody.innerHTML = '';
         jobs.forEach(j => {
             const tr = document.createElement('tr');
-            tr.innerHTML = '<td>' + (j.createdAt || '') + '</td>' +
-                '<td><span class="badge b-' + j.status + '">' + j.status + '</span></td>' +
-                '<td>' + (j.baseUrl || '') + '</td>';
+            tr.innerHTML = '<td>' + esc(j.createdAt || '') + '</td>' +
+                '<td><span class="badge b-' + esc(j.status) + '">' + esc(j.status) + '</span></td>' +
+                '<td>' + esc(j.fileName || '—') + '</td>' +
+                '<td>' + esc(j.endpoint || 'assets') + '</td>' +
+                '<td>' + esc(j.baseUrl || '') + '</td>';
             const td = document.createElement('td');
             td.className = 'hist-actions';
             const view = document.createElement('button');
@@ -294,7 +579,7 @@
         (async () => {
             const res = await api('/api/jobs/' + id + '?since=0');
             const j = await res.json();
-            j.log.forEach(appendLog);
+            (j.log || []).forEach(appendLog);
             $('statusLine').textContent = 'Задача ' + id + ' — ' + j.status;
         })();
     }
@@ -302,9 +587,10 @@
     function retryJob(id) {
         (async () => {
             const res = await api('/api/jobs/' + id + '/retry', { method: 'POST' });
+            if (!res.ok) { appendLog('Ошибка повтора: ' + await errorText(res)); return; }
             const data = await res.json();
             appendLog('Задача повторена, новый id: ' + data.jobId);
-            pollJob(data.jobId);
+            pollJobs([data.jobId]);
         })();
     }
 
@@ -313,14 +599,6 @@
         await fetch('/logout', { method: 'POST', headers: authHeaders() });
         location.href = '/login.html';
     };
-
-    async function loadVersion() {
-        try {
-            const res = await api('/api/version');
-            const data = await res.json();
-            if (data.version) $('version').textContent = 'v' + data.version;
-        } catch (e) { /* ignore */ }
-    }
 
     loadVersion();
     loadProfiles();
