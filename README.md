@@ -98,13 +98,15 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 - Валидация до постановки в очередь: непустые base URL/логин/пароль, файлы `.zip` и валидный экспорт (`metadata.yaml`). Ошибки возвращаются как `400 {"error": "..."}`.
 - Защита от zip-bomb: лимиты на число записей (`importer.max-zip-entries`, по умолч. 1000) и суммарный распакованный размер (`importer.max-uncompressed-mb`, по умолч. 500 МБ), число файлов в запросе (`importer.max-files`, по умолч. 100).
 - При остановке контейнера незавершённые задачи помечаются как `INTERRUPTED` (graceful shutdown, ожидание текущей задачи до 30 с).
+- **Сессия и повторная авторизация:** после входа ставится remember-me cookie (HttpOnly, срок `IMPORTER_REMEMBER_DAYS`, по умолч. 30 дней), поэтому при истечении сессии вход происходит незаметно. Если cookie нет/истекла — `401` для `/api/**` и редирект на `/login.html?expired=1`. Таймаут сессии — 8 часов. Ключ подписи cookie: `IMPORTER_REMEMBER_KEY`.
+- **Логи запросов:** каждый запрос пишется в stdout контейнера (`docker logs superset-importer`) в виде `POST /api/import -> 202`.
 - **Безопасность:** логин/пароль для входа хранятся в env. Ограничь доступ к тому `./data` и порту (не выставляй наружу без необходимости).
 
 ## Сборка без Docker (для разработки)
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.6.1.jar
+java -jar target/superset-importer-1.6.2.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).
