@@ -16,6 +16,8 @@ public class ImportRequest {
         /** assets | dashboard | chart | dataset | database */
         public String endpoint = "assets";
         public boolean removeDb = true;
+        /** Re-attach datasets that exist on the target in another DB to the target's DB. */
+        public boolean remapDb = true;
         public boolean syncColumns;
         public boolean syncMetrics;
         public Selection selection = new Selection();

@@ -375,6 +375,7 @@
             preview,
             endpoint: 'assets',
             removeDb: true,
+            remapDb: true,
             syncColumns: false,
             syncMetrics: false,
             compareStatus: {},
@@ -539,6 +540,7 @@
         let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
         if (a.endpoint === 'assets') {
             opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
+            opts += `<label class="check-inline" title="Если датасет с таким UUID уже есть на сервере в другой БД — привязать его к БД, catalog и schema целевого сервера"><input type="checkbox" data-role="remapDb"${a.remapDb ? ' checked' : ''}> привязать датасеты к БД цели</label>`;
         }
         if (a.endpoint === 'dataset') {
             opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
@@ -648,6 +650,9 @@
             addDependencies(a);
             syncArchiveSelection(a);
             scheduleCompare();
+        } else if (role === 'remapDb') {
+            a.remapDb = e.target.checked;
+            scheduleCompare();
         } else if (role === 'syncColumns') {
             a.syncColumns = e.target.checked;
         } else if (role === 'syncMetrics') {
@@ -708,6 +713,7 @@
             uploadId: a.preview.uploadId,
             endpoint: a.endpoint,
             removeDb: a.endpoint === 'assets' ? a.removeDb : false,
+            remapDb: a.endpoint === 'assets' ? a.remapDb : false,
             syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
             syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
             selection: {

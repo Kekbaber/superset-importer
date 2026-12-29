@@ -327,6 +327,45 @@ class CompareServiceTest {
     }
 
     @Test
+    void datasetDatabaseMismatchCanBeRemappedToTarget() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("table_name", "t");
+        archive.put("schema", null);
+        archive.put("catalog", "old_cat");
+        archive.put("sql", "select 1");
+        archive.put("main_dttm_col", null);
+        archive.put("description", null);
+        archive.put("default_endpoint", null);
+        archive.put("offset", 0);
+        archive.put("cache_timeout", null);
+        archive.put("filter_select_enabled", false);
+        archive.put("fetch_values_predicate", null);
+        archive.put("extra", null);
+        archive.put("columns", List.of());
+        archive.put("metrics", List.of());
+        archive.put("database_uuid", "db-old");
+        JsonNode srv = MAPPER.readTree("{\"table_name\":\"t\",\"schema\":\"public\",\"catalog\":\"new_cat\","
+                + "\"sql\":\"select 1\",\"main_dttm_col\":null,\"description\":null,"
+                + "\"default_endpoint\":null,\"offset\":0,\"cache_timeout\":null,"
+                + "\"filter_select_enabled\":false,\"fetch_values_predicate\":null,"
+                + "\"extra\":null,\"columns\":[],\"metrics\":[],"
+                + "\"database\":{\"uuid\":\"db-new\"}}");
+
+        assertTrue(CompareService.datasetInDifferentDatabase(archive, "db-new"));
+        assertFalse(CompareService.datasetInDifferentDatabase(archive, "db-old"));
+        assertFalse(CompareService.datasetInDifferentDatabase(archive, null));
+        assertTrue(CompareService.datasetChangedFields(archive, srv).contains("schema"));
+        assertTrue(CompareService.datasetChangedFields(archive, srv).contains("catalog"));
+
+        Map<String, Object> remapped = CompareService.remapArchiveDataset(archive, srv, "db-new");
+        assertEquals("db-new", remapped.get("database_uuid"));
+        assertEquals("new_cat", remapped.get("catalog"));
+        assertEquals("public", remapped.get("schema"));
+        assertFalse(CompareService.datasetChangedFields(remapped, srv).contains("schema"));
+        assertFalse(CompareService.datasetChangedFields(remapped, srv).contains("catalog"));
+    }
+
+    @Test
     void canonicalIsKeyOrderIndependent() {
         Map<String, Object> m1 = new LinkedHashMap<>();
         m1.put("b", List.of(1, 2));

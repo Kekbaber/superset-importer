@@ -58,7 +58,8 @@ public class CompareService {
                 boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
                 ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
                 Sets sets = resolve(data.preview(), endpoint, removeDb, spec.selection);
-                results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets));
+                results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets,
+                        spec.remapDb && "assets".equals(endpoint)));
             }
             return results;
         } catch (IllegalArgumentException e) {
@@ -67,6 +68,142 @@ public class CompareService {
             throw new IllegalArgumentException("compare failed: "
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
         }
+    }
+
+    /**
+     * Resolve which archive datasets already exist on the target server in a
+     * different database. Superset's assets import cannot move an existing dataset
+     * to another DB (it tries to insert the same UUID and fails), so such datasets
+     * are re-attached to the target's database/catalog/schema before import.
+     *
+     * @return uploadId -> (datasetUuid -> target DB/catalog/schema); only datasets
+     *         that actually change database are included
+     */
+    public Map<String, Map<String, ArchiveService.DatasetTarget>> resolveDatasetRemaps(
+            String baseUrl, String username, String password, List<ImportRequest.ArchiveSpec> specs) {
+        Map<String, Map<String, ArchiveService.DatasetTarget>> result = new LinkedHashMap<>();
+        if (specs == null || specs.isEmpty()) {
+            return result;
+        }
+        try {
+            SupersetClient client = newClient();
+            String token = client.login(baseUrl, username, password);
+            Map<String, ArchiveService.DatasetTarget> cache = new LinkedHashMap<>();
+            Set<String> missing = new HashSet<>();
+            for (ImportRequest.ArchiveSpec spec : specs) {
+                if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                    continue;
+                }
+                String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+                if (!"assets".equals(endpoint)) {
+                    continue;
+                }
+                boolean removeDb = spec.removeDb;
+                ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
+                Sets sets = resolve(data.preview(), endpoint, removeDb, spec.selection);
+                Map<String, ArchiveService.DatasetTarget> remap = new LinkedHashMap<>();
+                for (String uuid : sets.datasets) {
+                    Map<String, Object> archive = data.datasets().get(uuid);
+                    String archiveDb = archive != null && archive.get("database_uuid") != null
+                            ? String.valueOf(archive.get("database_uuid")) : "";
+                    String cacheKey = uuid + "|" + archiveDb;
+                    ArchiveService.DatasetTarget target;
+                    if (cache.containsKey(cacheKey)) {
+                        target = cache.get(cacheKey);
+                    } else if (missing.contains(uuid)) {
+                        target = null;
+                    } else {
+                        target = null;
+                        Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
+                        if (id == null) {
+                            missing.add(uuid);
+                        } else {
+                            JsonNode srv = client.getById(baseUrl, token, "dataset", id);
+                            String serverDb = srv == null ? null
+                                    : resolveDatasetDatabaseUuid(client, baseUrl, token, srv);
+                            if (srv != null && datasetInDifferentDatabase(archive, serverDb)) {
+                                target = new ArchiveService.DatasetTarget(serverDb,
+                                        text(srv, "catalog"), text(srv, "schema"));
+                            }
+                            cache.put(cacheKey, target);
+                        }
+                    }
+                    if (target != null) {
+                        if (spec.remapDb) {
+                            remap.put(uuid, target);
+                        } else {
+                            throw new IllegalArgumentException("dataset " + uuid
+                                    + " already exists on the target server in another database ("
+                                    + target.databaseUuid() + "); "
+                                    + "enable dataset remap to the target database");
+                        }
+                    } else if (removeDb) {
+                        // sparse import: the database referenced by the dataset must already exist
+                        String dbUuid = archive != null && archive.get("database_uuid") != null
+                                ? String.valueOf(archive.get("database_uuid")) : null;
+                        if (dbUuid != null && !dbUuid.isBlank()
+                                && client.findIdByUuid(baseUrl, token, "database", dbUuid) == null) {
+                            throw new IllegalArgumentException("target server has no database with UUID "
+                                    + dbUuid + " required by dataset " + uuid
+                                    + " (enable database import or fix the archive)");
+                        }
+                    }
+                }
+                result.put(spec.uploadId, remap);
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("dataset remap failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+        return result;
+    }
+
+    private static String resolveDatasetDatabaseUuid(SupersetClient client, String baseUrl, String token,
+                                                     JsonNode srv) throws Exception {
+        String uuid = text(srv.path("database"), "uuid");
+        if (uuid != null && !uuid.isBlank()) {
+            return uuid;
+        }
+        uuid = text(srv, "database_uuid");
+        if (uuid != null && !uuid.isBlank()) {
+            return uuid;
+        }
+        JsonNode dbId = srv.path("database").path("id");
+        if ((dbId.isMissingNode() || dbId.isNull()) && srv.has("database_id")) {
+            dbId = srv.path("database_id");
+        }
+        if (!dbId.isMissingNode() && !dbId.isNull()) {
+            JsonNode database = client.getById(baseUrl, token, "database", dbId.asLong());
+            if (database != null) {
+                return text(database, "uuid");
+            }
+        }
+        return null;
+    }
+
+    static boolean datasetInDifferentDatabase(Map<String, Object> archive, String serverDbUuid) {
+        if (archive == null || serverDbUuid == null || serverDbUuid.isBlank()) {
+            return false;
+        }
+        Object raw = archive.get("database_uuid");
+        if (raw == null) {
+            return false;
+        }
+        String archiveDb = String.valueOf(raw).trim();
+        return !archiveDb.isEmpty() && !archiveDb.equalsIgnoreCase(serverDbUuid.trim());
+    }
+
+    static Map<String, Object> remapArchiveDataset(Map<String, Object> archive, JsonNode srv,
+                                                   String serverDbUuid) {
+        Map<String, Object> copy = new LinkedHashMap<>(archive);
+        if (serverDbUuid != null && !serverDbUuid.isBlank()) {
+            copy.put("database_uuid", serverDbUuid);
+        }
+        copy.put("catalog", text(srv, "catalog"));
+        copy.put("schema", text(srv, "schema"));
+        return copy;
     }
 
     /**
@@ -94,12 +231,12 @@ public class CompareService {
                 p.databases().forEach(d -> dbs.add(d.uuid()));
             }
         }
-        return compareSets(client, baseUrl, token, "", data, new Sets(dash, charts, datasets, dbs));
+        return compareSets(client, baseUrl, token, "", data, new Sets(dash, charts, datasets, dbs), false);
     }
 
     private List<Map<String, Object>> compareSets(SupersetClient client, String baseUrl, String token,
                                                   String uploadId, ArchiveService.ArchiveData data,
-                                                  Sets sets) {
+                                                  Sets sets, boolean remapDb) {
         try {
             ArchivePreview p = data.preview();
             List<Map<String, Object>> results = new ArrayList<>();
@@ -164,7 +301,15 @@ public class CompareService {
                         status = "CHANGED";
                         details.add("missing");
                     } else {
-                        details = datasetChangedFields(archive, srv);
+                        String serverDb = resolveDatasetDatabaseUuid(client, baseUrl, token, srv);
+                        Map<String, Object> effective = archive;
+                        if (remapDb && datasetInDifferentDatabase(archive, serverDb)) {
+                            effective = remapArchiveDataset(archive, srv, serverDb);
+                        }
+                        details = datasetChangedFields(effective, srv);
+                        if (!remapDb && datasetInDifferentDatabase(archive, serverDb)) {
+                            details.add("database");
+                        }
                         status = details.isEmpty() ? "SAME" : "CHANGED";
                     }
                 }
