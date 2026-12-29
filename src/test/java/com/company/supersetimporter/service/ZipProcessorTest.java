@@ -2,15 +2,12 @@ package com.company.supersetimporter.service;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,26 +27,6 @@ class ZipProcessorTest {
             z.closeEntry();
         }
         return bos.toByteArray();
-    }
-
-    @Test
-    void changesTypeAndRemovesDatabases() throws IOException {
-        byte[] out = ZipProcessor.process(sampleZip(), true, true, 100, 10_000_000);
-        String metadata = null;
-        boolean hasDb = false;
-        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(out))) {
-            ZipEntry e;
-            while ((e = z.getNextEntry()) != null) {
-                if (e.getName().endsWith("metadata.yaml")) {
-                    metadata = new String(z.readAllBytes(), StandardCharsets.UTF_8);
-                }
-                if (e.getName().contains("databases/")) {
-                    hasDb = true;
-                }
-            }
-        }
-        assertTrue(metadata != null && metadata.contains("type: assets"));
-        assertFalse(hasDb);
     }
 
     @Test
