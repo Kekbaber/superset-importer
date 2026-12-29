@@ -8,11 +8,10 @@ import java.util.List;
 public class Job {
 
     private String id;
-    private String status; // QUEUED, RUNNING, DONE, ERROR, INTERRUPTED
+    private volatile String status; // QUEUED, RUNNING, DONE, ERROR, INTERRUPTED
     private String baseUrl;
     private String username;
     private String password;
-    private boolean changeType;
     private boolean removeDb;
     private String archiveDir;
     private String fileName;
@@ -21,10 +20,10 @@ public class Job {
     private boolean syncColumns;
     private boolean syncMetrics;
     private String selectionJson;
-    private String error;
+    private volatile String error;
     private String createdAt;
-    private String startedAt;
-    private String finishedAt;
+    private volatile String startedAt;
+    private volatile String finishedAt;
     private final List<String> log = new ArrayList<>();
 
     public String getId() {
@@ -66,14 +65,6 @@ public class Job {
 
     public void setPassword(String password) {
         this.password = password;
-    }
-
-    public boolean isChangeType() {
-        return changeType;
-    }
-
-    public void setChangeType(boolean changeType) {
-        this.changeType = changeType;
     }
 
     public boolean isRemoveDb() {

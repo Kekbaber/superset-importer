@@ -1,6 +1,8 @@
 package com.company.supersetimporter.service;
 
 import com.company.supersetimporter.model.Job;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,6 +33,9 @@ import java.util.stream.Stream;
  */
 @Service
 public class ImportQueueService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ImportQueueService.class);
+    private static final int MAX_LOG_LINE_LENGTH = 4000;
 
     private final JobStore store;
     private final CompareService compareService;
@@ -101,6 +106,10 @@ public class ImportQueueService {
         if (old == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "job not found");
         }
+        if (active.containsKey(id) || !isFinished(old.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "job is still active (" + old.getStatus() + ")");
+        }
         Path dir = Path.of(old.getArchiveDir() == null ? "" : old.getArchiveDir());
         if (!Files.isDirectory(dir)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "archives are not available");
@@ -158,6 +167,9 @@ public class ImportQueueService {
 
         SupersetClient client = new SupersetClient(httpConnectTimeout, httpRequestTimeout);
         try {
+            List<Path> files = requireZips(job);
+            log(job, "Архивов к импорту: " + files.size());
+
             log(job, "Вход в " + job.getBaseUrl() + " ...");
             String token = client.login(job.getBaseUrl(), job.getUsername(), job.getPassword());
             log(job, "Вход выполнен");
@@ -172,29 +184,38 @@ public class ImportQueueService {
                 log(job, "Объект: " + job.getTargetName());
             }
 
-            List<Path> files = listZips(Path.of(job.getArchiveDir()));
-            if (files.isEmpty()) {
-                log(job, "WARN: no ZIP archives found in the job folder");
-            }
             for (Path f : files) {
-                byte[] zip = Files.readAllBytes(f);
-                logImportPlan(job, client, job.getBaseUrl(), token, zip, endpoint);
+                logImportPlan(job, client, job.getBaseUrl(), token, f, endpoint);
                 log(job, "--- " + f.getFileName() + " ---");
-                client.importArchive(job.getBaseUrl(), token, csrf, zip, endpoint,
+                client.importArchive(job.getBaseUrl(), token, csrf, f, endpoint,
                         job.isRemoveDb(), job.isSyncColumns(), job.isSyncMetrics());
                 log(job, "OK: " + f.getFileName());
             }
             job.setStatus("DONE");
         } catch (Exception e) {
-            String msg = message(e);
+            String msg = JobStore.truncate(message(e), JobStore.MAX_ERROR_LENGTH);
             job.setStatus("ERROR");
             job.setError(msg);
             log(job, "ОШИБКА: " + msg);
         } finally {
             job.setFinishedAt(JobStore.now());
-            store.update(job);
-            active.remove(job.getId());
-            cleanup();
+            // Each step is isolated: a DB error must not leave the job stuck in
+            // `active` or skip retention cleanup (and vice versa).
+            try {
+                store.update(job);
+            } catch (Exception e) {
+                LOGGER.warn("cannot persist final state of job {}: {}", job.getId(), e.toString());
+            }
+            try {
+                active.remove(job.getId());
+            } catch (Exception e) {
+                LOGGER.warn("cannot remove job {} from active: {}", job.getId(), e.toString());
+            }
+            try {
+                cleanup();
+            } catch (Exception e) {
+                LOGGER.warn("cleanup failed after job {}: {}", job.getId(), e.toString());
+            }
         }
     }
 
@@ -224,11 +245,12 @@ public class ImportQueueService {
     }
 
     private void log(Job job, String line) {
-        job.appendLog(line);
+        String safeLine = JobStore.truncate(line, MAX_LOG_LINE_LENGTH);
+        job.appendLog(safeLine);
         try {
             Files.writeString(
                     logsDir.resolve("job-" + job.getId() + ".log"),
-                    line + "\n",
+                    safeLine + "\n",
                     StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND);
@@ -289,13 +311,26 @@ public class ImportQueueService {
         return "DONE".equals(status) || "ERROR".equals(status) || "INTERRUPTED".equals(status);
     }
 
-    private List<Path> listZips(Path dir) {
+    private List<Path> requireZips(Job job) {
+        String archiveDir = job.getArchiveDir();
+        if (archiveDir == null || archiveDir.isBlank()) {
+            throw new IllegalStateException("job archive folder is not set");
+        }
+        Path dir = Path.of(archiveDir);
+        if (!Files.isDirectory(dir)) {
+            throw new IllegalStateException("job archive folder not found: " + dir);
+        }
         try (Stream<Path> s = Files.list(dir)) {
-            return s.filter(p -> p.toString().toLowerCase().endsWith(".zip"))
+            List<Path> files = s.filter(p -> p.toString().toLowerCase().endsWith(".zip"))
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();
+            if (files.isEmpty()) {
+                throw new IllegalStateException("no ZIP archives found in the job folder: " + dir);
+            }
+            return files;
         } catch (IOException e) {
-            return List.of();
+            throw new IllegalStateException("cannot read job archive folder: " + dir + " ("
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + ")", e);
         }
     }
 
@@ -305,7 +340,7 @@ public class ImportQueueService {
     }
 
     private void logImportPlan(Job job, SupersetClient client, String baseUrl, String token,
-                               byte[] zip, String endpoint) {
+                               Path zip, String endpoint) {
         try {
             List<Map<String, Object>> results = compareService.compareZip(client, baseUrl, token, zip, endpoint);
             for (Map<String, Object> r : results) {

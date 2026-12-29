@@ -1,6 +1,8 @@
 package com.company.supersetimporter.service;
 
 import com.company.supersetimporter.model.Job;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +25,11 @@ import java.util.List;
  */
 @Service
 public class JobStore {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JobStore.class);
+
+    /** Maximum length of the {@code error} column (VARCHAR(2000)). */
+    public static final int MAX_ERROR_LENGTH = 2000;
 
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -55,8 +62,7 @@ public class JobStore {
                         status VARCHAR(16) NOT NULL,
                         base_url VARCHAR(512),
                         username VARCHAR(128),
-                        password VARCHAR(256),
-                        change_type INTEGER,
+                        password VARCHAR(2048),
                         remove_db INTEGER,
                         archive_dir VARCHAR(512),
                         file_name VARCHAR(512),
@@ -79,7 +85,8 @@ public class JobStore {
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS endpoint VARCHAR(32)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_columns INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_metrics INTEGER DEFAULT 0",
-                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection CLOB"
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection CLOB",
+                    "ALTER TABLE jobs ALTER COLUMN password SET DATA TYPE VARCHAR(2048)"
             }) {
                 try {
                     s.execute(ddl);
@@ -95,10 +102,10 @@ public class JobStore {
     public synchronized void insert(Job job) {
         String sql = """
                 MERGE INTO jobs
-                    (id, status, base_url, username, password, change_type, remove_db, archive_dir,
+                    (id, status, base_url, username, password, remove_db, archive_dir,
                      file_name, target_name, endpoint, sync_columns, sync_metrics, selection,
                      error, log, created_at, started_at, finished_at)
-                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, job);
@@ -113,25 +120,24 @@ public class JobStore {
     }
 
     private void bind(PreparedStatement ps, Job job) throws SQLException {
-        ps.setString(1, job.getId());
-        ps.setString(2, job.getStatus());
-        ps.setString(3, job.getBaseUrl());
-        ps.setString(4, job.getUsername());
-        ps.setString(5, crypto.encrypt(job.getPassword()));
-        ps.setInt(6, job.isChangeType() ? 1 : 0);
-        ps.setInt(7, job.isRemoveDb() ? 1 : 0);
-        ps.setString(8, job.getArchiveDir());
-        ps.setString(9, job.getFileName());
-        ps.setString(10, job.getTargetName());
-        ps.setString(11, job.getEndpoint() == null ? "assets" : job.getEndpoint());
-        ps.setInt(12, job.isSyncColumns() ? 1 : 0);
-        ps.setInt(13, job.isSyncMetrics() ? 1 : 0);
-        ps.setString(14, job.getSelectionJson());
-        ps.setString(15, job.getError());
-        ps.setString(16, String.join("\n", job.getLog()));
-        ps.setString(17, job.getCreatedAt());
-        ps.setString(18, job.getStartedAt());
-        ps.setString(19, job.getFinishedAt());
+        ps.setString(1, truncate(job.getId(), 64));
+        ps.setString(2, truncate(job.getStatus(), 16));
+        ps.setString(3, truncate(job.getBaseUrl(), 512));
+        ps.setString(4, truncate(job.getUsername(), 128));
+        ps.setString(5, truncate(crypto.encrypt(job.getPassword()), 2048));
+        ps.setInt(6, job.isRemoveDb() ? 1 : 0);
+        ps.setString(7, truncate(job.getArchiveDir(), 512));
+        ps.setString(8, truncate(job.getFileName(), 512));
+        ps.setString(9, truncate(job.getTargetName(), 1000));
+        ps.setString(10, truncate(job.getEndpoint() == null ? "assets" : job.getEndpoint(), 32));
+        ps.setInt(11, job.isSyncColumns() ? 1 : 0);
+        ps.setInt(12, job.isSyncMetrics() ? 1 : 0);
+        ps.setString(13, job.getSelectionJson());
+        ps.setString(14, truncate(job.getError(), MAX_ERROR_LENGTH));
+        ps.setString(15, String.join("\n", job.getLog()));
+        ps.setString(16, truncate(job.getCreatedAt(), 32));
+        ps.setString(17, truncate(job.getStartedAt(), 32));
+        ps.setString(18, truncate(job.getFinishedAt(), 32));
     }
 
     public synchronized Job get(String id) {
@@ -168,8 +174,16 @@ public class JobStore {
         job.setStatus(rs.getString("status"));
         job.setBaseUrl(rs.getString("base_url"));
         job.setUsername(rs.getString("username"));
-        job.setPassword(rs.getString("password") == null ? null : crypto.decrypt(rs.getString("password")));
-        job.setChangeType(rs.getInt("change_type") == 1);
+        String storedPassword = rs.getString("password");
+        if (storedPassword != null) {
+            try {
+                job.setPassword(crypto.decrypt(storedPassword));
+            } catch (RuntimeException e) {
+                // One undecryptable record must not break the whole job list.
+                LOGGER.warn("cannot decrypt password for job {}: {}", job.getId(), e.getMessage());
+                job.setPassword(null);
+            }
+        }
         job.setRemoveDb(rs.getInt("remove_db") == 1);
         job.setArchiveDir(rs.getString("archive_dir"));
         job.setFileName(rs.getString("file_name"));
@@ -194,6 +208,17 @@ public class JobStore {
 
     public static String now() {
         return LocalDateTime.now().format(TS);
+    }
+
+    /** Cut a string to {@code max} chars, marking truncation with an ellipsis. */
+    public static String truncate(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        if (max <= 3) {
+            return value.substring(0, Math.max(0, max));
+        }
+        return value.substring(0, max - 3) + "...";
     }
 
     @jakarta.annotation.PreDestroy
