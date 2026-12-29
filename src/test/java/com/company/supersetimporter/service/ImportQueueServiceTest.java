@@ -172,6 +172,50 @@ class ImportQueueServiceTest {
     }
 
     @Test
+    void retryCopiesOnlyFilteredZipNotSavedSourceSubfolder() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            String oldId = UUID.randomUUID().toString();
+            Path oldDir = tmp.resolve("uploads").resolve(oldId);
+            Files.createDirectories(oldDir.resolve("source"));
+            Files.writeString(oldDir.resolve("filtered.zip"), "not-a-real-zip");
+            Files.writeString(oldDir.resolve("source").resolve("original.zip"), "original");
+
+            Job old = new Job();
+            old.setId(oldId);
+            old.setStatus("DONE");
+            old.setEndpoint("assets");
+            old.setArchiveDir(oldDir.toString());
+            old.setFileName("filtered.zip");
+            old.setBaseUrl("http://127.0.0.1:1");
+            old.setUsername("user");
+            old.setPassword("pass");
+            old.setCreatedAt(JobStore.now());
+            store.insert(old);
+
+            String newId = queue.retry(oldId);
+            Job retried = store.get(newId);
+            Path newDir = Path.of(retried.getArchiveDir());
+
+            assertTrue(Files.exists(newDir.resolve("filtered.zip")));
+            assertFalse(Files.exists(newDir.resolve("source")),
+                    "retry must not copy the saved original archive");
+            assertTrue(Files.exists(oldDir.resolve("source").resolve("original.zip")));
+        } finally {
+            queue.shutdown();
+            store.close();
+        }
+    }
+
+    @Test
     void pollingStatusDuringRunIsConsistent() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {

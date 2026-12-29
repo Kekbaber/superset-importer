@@ -17,6 +17,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -259,6 +260,43 @@ public class ArchiveService {
         } catch (IOException e) {
             throw new RuntimeException("cannot read upload: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Keep a copy of the original (unfiltered) uploaded ZIP next to the job's
+     * filtered archive so the job can later be reused with other settings.
+     * Stored in a subfolder so retry/import only see the filtered ZIP at the top level.
+     */
+    public void storeSourceArchive(Path jobDir, Path sourceZip) throws IOException {
+        Path sourceDir = jobDir.resolve("source");
+        Files.createDirectories(sourceDir);
+        Files.copy(sourceZip, sourceDir.resolve(sourceZip.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** Restore a saved original archive as a fresh upload and return its preview. */
+    public ArchivePreview restoreUpload(Path sourceZip) {
+        String name = sourceZip.getFileName().toString();
+        if (!name.toLowerCase().endsWith(".zip")) {
+            throw new IllegalArgumentException("not a .zip file: " + name);
+        }
+        long size;
+        Parsed parsed;
+        try {
+            size = Files.size(sourceZip);
+            ZipProcessor.validate(sourceZip, maxEntries, maxUncompressedBytes);
+            parsed = parse(sourceZip, true);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(name + ": cannot read archived original: " + e.getMessage(), e);
+        }
+        String uploadId = UUID.randomUUID().toString();
+        Path dir = uploadsDir.resolve(uploadId);
+        try {
+            Files.createDirectories(dir);
+            Files.copy(sourceZip, dir.resolve(sanitize(name)), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new RuntimeException("cannot store upload: " + e.getMessage(), e);
+        }
+        return toPreview(uploadId, name, size, parsed);
     }
 
     // ---------------------------------------------------------------------

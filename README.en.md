@@ -32,7 +32,7 @@ docker compose up -d --build
 
 Open in browser: <http://localhost:8090>
 
-By default the port is bound only to `127.0.0.1` (`127.0.0.1:8090:8090`). To access from other machines use a reverse proxy with HTTPS; do not expose the port publicly unless necessary. The container runs as an unprivileged user with UID/GID 1000, so the `./data` volume must be writable by it (`sudo chown -R 1000:1000 ./data`).
+By default the port is bound to all interfaces (`0.0.0.0:8090:8090`), so the service is available on the local network at `http://<machine-IP>:8090`. To listen on localhost only, set `IMPORTER_BIND=127.0.0.1` (in `.env` or when starting).
 
 **Sign in:** username/password from env `IMPORTER_USERNAME` / `IMPORTER_PASSWORD` (defaults to `admin` / `admin` — starting with password `admin` logs a warning). Set your own in `.env` or directly in `docker-compose.yml`:
 
@@ -104,7 +104,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 
 ## History and re-import
 
-- At the bottom is a **History** panel: job statuses (`QUEUED / RUNNING / DONE / ERROR / INTERRUPTED`), object name (**Object** — dashboard/chart/dataset), archive, endpoint; you can open the log and **retry** the import ("Retry" button).
+- At the bottom is a **History** panel: job statuses (`QUEUED / RUNNING / DONE / ERROR / INTERRUPTED`), object name (**Object** — dashboard/chart/dataset), archive, endpoint. Each row has a **`⋯`** menu: "Open log", "Retry" (exact repeat of the same archive and parameters), "Download sent ZIP" (the filtered archive sent to Superset), "Download original", and "Configure again" (returns the original archive to the form with a preview — change the endpoint, entities, and options and import again). The original archive is stored with the job in `uploads/{jobId}/source/`; after retention cleanup, and for old jobs without a saved original, the corresponding items are disabled.
 - Before importing, the job log records the plan: mode, object, and for each included entity — `new` / `unchanged` / `will change (which fields)`, as well as which types are not affected in this mode (e.g. for `dashboard_only` — "Charts, datasets, and databases are not included — they will not change").
 - In the archive card below the endpoint selector, a hint explains what the selected mode overwrites.
 - Uploaded archives are stored in `./data/uploads/{jobId}/`, logs in `./data/logs/job-{id}.log`, history in `./data/importer.mv.db` (H2).
@@ -133,7 +133,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 - **HTTP timeouts:** connect — 20 s, request — 300 s (`IMPORTER_HTTP_CONNECT_TIMEOUT_SECONDS`, `IMPORTER_HTTP_TIMEOUT_SECONDS`). On network/VPN failure the job fails (`Superset request timed out...`) and the queue does not hang.
 - **Comparison:** separate timeouts (`IMPORTER_COMPARE_CONNECT_TIMEOUT_SECONDS`, default 10 s; `IMPORTER_COMPARE_TIMEOUT_SECONDS`, default 60 s) and concurrency limit (`IMPORTER_COMPARE_MAX_CONCURRENT`, default 4; exceeding it returns HTTP 429). Identical concurrent comparison requests are coalesced, repeated id lookups are cached within a request, and the previous comparison is aborted in the browser (`AbortController`).
 - **Memory:** archives are filtered as a stream straight into the job file, and the import is sent to Superset as a streaming multipart upload from disk — archive contents are not duplicated entirely in memory (size/entry limits remain the same).
-- **Security:** the login username/password are stored in env. Do not use the default `admin/admin` (the service logs a warning at startup). Restrict access to the `./data` volume and port: by default the port listens only on `127.0.0.1`; for external access use a reverse proxy with HTTPS.
+- **Security:** the login username/password are stored in env. Do not use the default `admin/admin` (the service logs a warning at startup). By default port `8090` is exposed on all interfaces; you can restrict it via `IMPORTER_BIND` (e.g. `127.0.0.1`). Restrict access to the `./data` volume; for external access use a reverse proxy with HTTPS.
 
 ## Building without Docker (for development)
 

@@ -10,6 +10,11 @@ import com.company.supersetimporter.service.ImportQueueService;
 import com.company.supersetimporter.service.ProfileStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -262,6 +267,7 @@ public class ImporterController {
                         jobId, fileName, sourceZip, endpoint, removeDb, syncColumns, syncMetrics,
                         spec.selection, targetMap);
                 createdDirs.add(jobArchive.dir());
+                archiveService.storeSourceArchive(jobArchive.dir(), sourceZip);
                 String targetName = archiveService.targetName(jobArchive.zipFile());
                 prepared.add(new PreparedJob(jobId, jobArchive.dir(), fileName, targetName,
                         endpoint, removeDb, syncColumns, syncMetrics,
@@ -319,5 +325,28 @@ public class ImporterController {
     public ResponseEntity<Map<String, String>> retry(@PathVariable String id) {
         String jobId = queue.retry(id);
         return ResponseEntity.accepted().body(Map.of("jobId", jobId));
+    }
+
+    @GetMapping("/api/jobs/{id}/archive")
+    public ResponseEntity<Resource> downloadArchive(@PathVariable String id) {
+        return zipResponse(queue.jobArchive(id));
+    }
+
+    @GetMapping("/api/jobs/{id}/source")
+    public ResponseEntity<Resource> downloadSource(@PathVariable String id) {
+        return zipResponse(queue.jobSource(id));
+    }
+
+    @PostMapping("/api/jobs/{id}/reuse")
+    public ArchivePreview reuse(@PathVariable String id) {
+        return archiveService.restoreUpload(queue.jobSource(id));
+    }
+
+    private ResponseEntity<Resource> zipResponse(Path zip) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("application/zip"));
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(zip.getFileName().toString()).build());
+        return ResponseEntity.ok().headers(headers).body(new FileSystemResource(zip));
     }
 }

@@ -3,7 +3,7 @@ services:
     build: .
     container_name: superset-importer
     ports:
-      - "127.0.0.1:8090:8090"
+      - "${IMPORTER_BIND:-0.0.0.0}:8090:8090"
     volumes:
       - ./data:/app/data
     environment:

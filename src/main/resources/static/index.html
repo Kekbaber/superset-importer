@@ -30,13 +30,29 @@
         .check { display:flex; gap:6px; align-items:center; font-size:14px; margin-bottom:6px; }
         .check-inline { display:flex; gap:6px; align-items:center; font-size:13px; min-width:auto; color:var(--text); }
         #log { background:#111; color:#d7e2ee; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
+        .log-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+        .log-title { color:var(--muted); font-size:13px; font-weight:600; margin-right:auto; }
+        .log-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+        .log-actions button { padding:3px 9px; font-size:12px; }
+        .log-actions label { min-width:0; display:inline-flex; gap:5px; align-items:center; font-size:12px; color:var(--text); cursor:pointer; }
+        .log-actions input { margin:0; }
+        #logCard.log-expanded { position:fixed; inset:16px; z-index:1000; margin:0; display:flex; flex-direction:column; box-shadow:0 10px 40px rgba(0,0,0,.3); }
+        #logCard.log-expanded #log { flex:1; min-height:0; max-height:none; }
+        body.log-expanded-open { overflow:hidden; }
         .hint { color:var(--muted); font-size:12px; }
         table.hist { width:100%; border-collapse:collapse; font-size:13px; }
         table.hist th, table.hist td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
         .badge { padding:2px 8px; border-radius:10px; font-size:11px; color:#fff; }
         .b-DONE { background:var(--ok); } .b-ERROR { background:var(--err); }
         .b-RUNNING { background:var(--accent); } .b-QUEUED { background:#8a8f98; } .b-INTERRUPTED { background:#8a8f98; }
+        .hist-actions { white-space:nowrap; }
         .hist-actions button { padding:3px 8px; font-size:12px; }
+        .menu-toggle { padding:3px 10px !important; font-size:15px !important; line-height:1.1; }
+        .menu { position:fixed; z-index:2000; min-width:230px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:4px; }
+        .menu[hidden] { display:none; }
+        .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; border-radius:5px; padding:7px 10px; font-size:13px; white-space:nowrap; }
+        .menu button:hover:not(:disabled) { background:#eef4f7; }
+        .menu-sep { height:1px; background:var(--border); margin:4px 2px; }
         .status-line { color:var(--muted); font-size:13px; margin-bottom:6px; }
         .arc-head { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
         .arc-head .name { font-weight:600; }
@@ -119,8 +135,18 @@
         <div class="status-line" id="statusLine" style="margin-top:8px"></div>
     </div>
 
-    <div class="card">
-        <div class="hint" style="margin-bottom:6px">Лог:</div>
+    <div class="card" id="logCard">
+        <div class="log-head">
+            <div class="log-title" id="logTitle">Лог:</div>
+            <div class="log-actions">
+                <button id="logLiveBtn" hidden>К текущему импорту</button>
+                <button id="logBottomBtn" title="Прокрутить в конец">Вниз</button>
+                <label title="Автоматически прокручивать лог вниз, когда вы в конце"><input type="checkbox" id="logFollow" checked> Автопрокрутка</label>
+                <button id="logCopyBtn">Копировать</button>
+                <button id="logDownloadBtn">Скачать</button>
+                <button id="logExpandBtn">Развернуть</button>
+            </div>
+        </div>
         <div id="log"></div>
     </div>
 
@@ -132,6 +158,14 @@
         </table>
     </div>
 </div>
+<div id="histMenu" class="menu" role="menu" hidden>
+    <button data-action="log" role="menuitem">Открыть лог</button>
+    <button data-action="retry" role="menuitem">Повторить</button>
+    <div class="menu-sep"></div>
+    <button data-action="download" role="menuitem">Скачать отправленный ZIP</button>
+    <button data-action="downloadSource" role="menuitem">Скачать оригинал</button>
+    <button data-action="reuse" role="menuitem">Настроить заново</button>
+</div>
 
 <script>
     const $ = id => document.getElementById(id);
@@ -140,6 +174,14 @@
     let loadedProfile = '';
     let profilesCache = [];
     let uploading = false;
+    let logLines = [];
+    let liveLogLines = [];
+    let logView = 'live';
+    let logViewTitle = 'Лог: текущий импорт';
+    let logFileName = 'superset-importer.log';
+    let logLoading = false;
+    let histMenuJob = null;
+    let histMenuBtn = null;
 
     const EP_LABELS = {
         assets: 'Assets (полная перезапись)',
@@ -202,11 +244,129 @@
             return res.status + ' ' + res.statusText;
         }
     }
-    function appendLog(line) {
+    function logAtBottom() {
         const el = $('log');
-        el.textContent += line + '\n';
-        el.scrollTop = el.scrollHeight;
+        return el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
     }
+
+    function updateLogControls() {
+        const el = $('log');
+        $('logTitle').textContent = logViewTitle;
+        $('logLiveBtn').hidden = logView === 'live' || liveLogLines.length === 0;
+        $('logBottomBtn').disabled = logAtBottom();
+        const empty = logLoading || logLines.length === 0;
+        $('logCopyBtn').disabled = empty;
+        $('logDownloadBtn').disabled = empty;
+    }
+
+    function setLogDisplayLines(lines, {scrollBottom = false} = {}) {
+        const el = $('log');
+        logLines = lines.slice();
+        logLoading = false;
+        el.textContent = logLines.length ? logLines.join('\n') + '\n' : '';
+        if (scrollBottom && $('logFollow').checked) el.scrollTop = el.scrollHeight;
+        updateLogControls();
+    }
+
+    function appendLinesToView(lines) {
+        if (!lines.length) return;
+        const el = $('log');
+        const shouldFollow = $('logFollow').checked && logAtBottom();
+        el.appendChild(document.createTextNode(lines.join('\n') + '\n'));
+        logLines.push(...lines);
+        if (shouldFollow) el.scrollTop = el.scrollHeight;
+        updateLogControls();
+    }
+
+    function appendLiveLog(lines) {
+        if (!lines.length) return;
+        liveLogLines.push(...lines);
+        if (logView === 'live') {
+            appendLinesToView(lines);
+        } else {
+            updateLogControls();
+        }
+    }
+
+    function appendLog(line) {
+        appendLiveLog([line]);
+    }
+
+    function resetLiveLog() {
+        liveLogLines = [];
+        if (logView === 'live') setLogDisplayLines([]);
+        updateLogControls();
+    }
+
+    function showLiveLog({scrollBottom = true} = {}) {
+        logView = 'live';
+        logViewTitle = 'Лог: текущий импорт';
+        logFileName = 'superset-importer.log';
+        setLogDisplayLines(liveLogLines, {scrollBottom});
+    }
+
+    $('log').addEventListener('scroll', updateLogControls);
+    $('logFollow').addEventListener('change', () => {
+        if ($('logFollow').checked) $('log').scrollTop = $('log').scrollHeight;
+        updateLogControls();
+    });
+    $('logBottomBtn').onclick = () => {
+        $('log').scrollTop = $('log').scrollHeight;
+        updateLogControls();
+    };
+    $('logLiveBtn').onclick = () => showLiveLog();
+    $('logCopyBtn').onclick = async () => {
+        const text = logLines.join('\n');
+        if (!text) return;
+        let ok = false;
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                ok = true;
+            }
+        } catch (e) { /* fall through to legacy copy */ }
+        if (!ok) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.top = '-1000px';
+            document.body.appendChild(ta);
+            ta.select();
+            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            ta.remove();
+        }
+        const btn = $('logCopyBtn');
+        btn.textContent = ok ? 'Скопировано' : 'Не удалось';
+        setTimeout(() => { btn.textContent = 'Копировать'; }, 1200);
+    };
+    function saveBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+    $('logDownloadBtn').onclick = () => {
+        const text = logLines.join('\n');
+        if (!text) return;
+        saveBlob(new Blob([text + '\n'], {type: 'text/plain;charset=utf-8'}), logFileName);
+    };
+    $('logExpandBtn').onclick = () => {
+        const expanded = $('logCard').classList.toggle('log-expanded');
+        document.body.classList.toggle('log-expanded-open', expanded);
+        $('logExpandBtn').textContent = expanded ? 'Свернуть' : 'Развернуть';
+        updateLogControls();
+    };
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && $('logCard').classList.contains('log-expanded')) {
+            $('logExpandBtn').click();
+        }
+    });
+    updateLogControls();
+
     function short(s) {
         return s ? s.substring(0, 8) : '—';
     }
@@ -850,7 +1010,8 @@
         };
 
         $('importBtn').disabled = true;
-        $('log').textContent = '';
+        resetLiveLog();
+        showLiveLog();
         $('statusLine').textContent = 'Постановка в очередь...';
         try {
             const res = await api('/api/import', {
@@ -875,7 +1036,6 @@
 
     function pollJobs(jobIds) {
         if (!jobIds.length) { $('importBtn').disabled = false; return; }
-        $('log').textContent = '';
         const since = {};
         const done = {};
         jobIds.forEach(id => since[id] = 0);
@@ -887,7 +1047,7 @@
                     const res = await api('/api/jobs/' + id + '?since=' + since[id]);
                     if (!res.ok) continue;
                     const j = await res.json();
-                    (j.log || []).forEach(appendLog);
+                    appendLiveLog(j.log || []);
                     since[id] = j.totalLines;
                     if (j.finished) {
                         done[id] = true;
@@ -930,30 +1090,152 @@
                 '<td>' + esc(j.baseUrl || '') + '</td>';
             const td = document.createElement('td');
             td.className = 'hist-actions';
-            const view = document.createElement('button');
-            view.textContent = 'Лог';
-            view.onclick = () => showJobLog(j.id);
-            td.appendChild(view);
-            const retry = document.createElement('button');
-            retry.textContent = 'Повторить';
-            const active = j.status === 'QUEUED' || j.status === 'RUNNING';
-            retry.disabled = active;
-            retry.title = active ? 'Задача ещё выполняется' : '';
-            retry.onclick = () => retryJob(j.id);
-            td.appendChild(retry);
+            const actionsBtn = document.createElement('button');
+            actionsBtn.type = 'button';
+            actionsBtn.className = 'menu-toggle';
+            actionsBtn.textContent = '⋯';
+            actionsBtn.title = 'Действия';
+            actionsBtn.setAttribute('aria-label', 'Действия');
+            actionsBtn.setAttribute('aria-haspopup', 'menu');
+            actionsBtn.setAttribute('aria-expanded', 'false');
+            actionsBtn.onclick = e => { e.stopPropagation(); openHistMenu(j, actionsBtn); };
+            td.appendChild(actionsBtn);
             tr.appendChild(td);
             tbody.appendChild(tr);
         });
     }
 
-    function showJobLog(id) {
-        $('log').textContent = '';
-        (async () => {
+    // ---- history actions menu ----
+    function closeHistMenu() {
+        const menu = $('histMenu');
+        menu.hidden = true;
+        if (histMenuBtn) histMenuBtn.setAttribute('aria-expanded', 'false');
+        histMenuJob = null;
+        histMenuBtn = null;
+    }
+
+    function setMenuItem(action, disabled, title) {
+        const btn = $('histMenu').querySelector('button[data-action="' + action + '"]');
+        if (!btn) return;
+        btn.disabled = !!disabled;
+        btn.title = title || '';
+    }
+
+    function openHistMenu(job, btn) {
+        const menu = $('histMenu');
+        if (histMenuBtn === btn && !menu.hidden) {
+            closeHistMenu();
+            return;
+        }
+        closeHistMenu();
+        histMenuJob = job;
+        histMenuBtn = btn;
+        btn.setAttribute('aria-expanded', 'true');
+        const active = job.status === 'QUEUED' || job.status === 'RUNNING';
+        const hasArchive = !!job.archiveAvailable;
+        const hasSource = !!job.sourceAvailable;
+        setMenuItem('retry', active || !hasArchive,
+            active ? 'Задача ещё выполняется' : (!hasArchive ? 'Архив задачи удалён' : ''));
+        setMenuItem('download', !hasArchive, hasArchive ? '' : 'Архив задачи удалён');
+        setMenuItem('downloadSource', !hasSource, hasSource ? '' : 'Оригинал архива не сохранён или удалён');
+        setMenuItem('reuse', !hasSource, hasSource ? '' : 'Оригинал архива не сохранён или удалён');
+        menu.hidden = false;
+        const rect = btn.getBoundingClientRect();
+        const mw = menu.offsetWidth;
+        const mh = menu.offsetHeight;
+        let left = Math.max(8, Math.min(rect.right - mw, window.innerWidth - mw - 8));
+        let top = rect.bottom + 4;
+        if (top + mh > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - mh - 4);
+        }
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+    }
+
+    $('histMenu').addEventListener('click', e => {
+        const item = e.target.closest('button[data-action]');
+        if (!item || item.disabled || !histMenuJob) return;
+        const job = histMenuJob;
+        const action = item.dataset.action;
+        closeHistMenu();
+        if (action === 'log') showJobLog(job.id);
+        else if (action === 'retry') retryJob(job.id);
+        else if (action === 'download') downloadJobFile(job.id, 'archive');
+        else if (action === 'downloadSource') downloadJobFile(job.id, 'source');
+        else if (action === 'reuse') reuseJob(job.id);
+    });
+    document.addEventListener('click', e => {
+        if (!$('histMenu').hidden
+            && !e.target.closest('#histMenu')
+            && !e.target.closest('.menu-toggle')) {
+            closeHistMenu();
+        }
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !$('histMenu').hidden) closeHistMenu();
+    });
+    window.addEventListener('resize', closeHistMenu);
+    window.addEventListener('scroll', closeHistMenu);
+
+    async function downloadJobFile(id, kind) {
+        try {
+            const res = await api('/api/jobs/' + id + '/' + kind);
+            if (!res.ok) {
+                appendLog('Ошибка скачивания: ' + await errorText(res));
+                return;
+            }
+            const blob = await res.blob();
+            let name = 'job-' + id + '.zip';
+            const cd = res.headers.get('content-disposition') || '';
+            const m = /filename="?([^";]+)"?/i.exec(cd);
+            if (m) {
+                try { name = decodeURIComponent(m[1]); } catch (err) { name = m[1]; }
+            }
+            saveBlob(blob, name);
+        } catch (e) {
+            appendLog('Ошибка запроса: ' + e);
+        }
+    }
+
+    async function reuseJob(id) {
+        try {
+            const res = await api('/api/jobs/' + id + '/reuse', { method: 'POST' });
+            if (!res.ok) {
+                appendLog('Ошибка возврата архива: ' + await errorText(res));
+                return;
+            }
+            const p = await res.json();
+            const a = makeArchive(p);
+            archives.push(a);
+            $('archives').appendChild(buildArchiveCard(a));
+            appendLog('Архив «' + (p.fileName || '') + '» добавлен из истории — выберите параметры и импортируйте');
+            const cards = $('archives').querySelectorAll('.archive-card');
+            if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            scheduleCompare();
+        } catch (e) {
+            appendLog('Ошибка запроса: ' + e);
+        }
+    }
+
+    async function showJobLog(id) {
+        const viewKey = 'job:' + id;
+        logView = viewKey;
+        logViewTitle = 'Лог задачи ' + id + ' (загрузка…)';
+        logFileName = 'job-' + id + '.log';
+        logLoading = true;
+        updateLogControls();
+        try {
             const res = await api('/api/jobs/' + id + '?since=0');
             const j = await res.json();
-            (j.log || []).forEach(appendLog);
+            if (logView !== viewKey) return;
+            logViewTitle = 'Лог задачи ' + id + ' (' + j.status + ')';
+            logLoading = false;
+            setLogDisplayLines(j.log || [], {scrollBottom: true});
             $('statusLine').textContent = 'Задача ' + id + ' — ' + j.status;
-        })();
+        } catch (e) {
+            if (logView !== viewKey) return;
+            setLogDisplayLines(['Не удалось загрузить лог: ' + e], {scrollBottom: true});
+        }
     }
 
     function retryJob(id) {
@@ -961,6 +1243,8 @@
             const res = await api('/api/jobs/' + id + '/retry', { method: 'POST' });
             if (!res.ok) { appendLog('Ошибка повтора: ' + await errorText(res)); return; }
             const data = await res.json();
+            resetLiveLog();
+            showLiveLog();
             appendLog('Задача повторена, новый id: ' + data.jobId);
             pollJobs([data.jobId]);
         })();

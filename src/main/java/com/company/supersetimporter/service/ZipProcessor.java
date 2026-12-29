@@ -2,6 +2,9 @@ package com.company.supersetimporter.service;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -24,11 +27,29 @@ public final class ZipProcessor {
         if (zip == null || zip.length == 0) {
             throw new IOException("File is empty");
         }
+        validateStream(new ByteArrayInputStream(zip), maxEntries, maxUncompressedBytes);
+    }
+
+    /** Same pre-flight validation as {@link #validate(byte[], int, long)}, streaming from a file. */
+    public static void validate(Path zip, int maxEntries, long maxUncompressedBytes) throws IOException {
+        if (zip == null || !Files.isRegularFile(zip)) {
+            throw new IOException("File is empty");
+        }
+        if (Files.size(zip) == 0) {
+            throw new IOException("File is empty");
+        }
+        try (InputStream in = Files.newInputStream(zip)) {
+            validateStream(in, maxEntries, maxUncompressedBytes);
+        }
+    }
+
+    private static void validateStream(InputStream source, int maxEntries, long maxUncompressedBytes)
+            throws IOException {
         boolean hasMetadata = false;
         int entries = 0;
         long total = 0;
         byte[] buf = new byte[BUFFER];
-        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(zip))) {
+        try (ZipInputStream zin = new ZipInputStream(source)) {
             ZipEntry entry;
             while ((entry = zin.getNextEntry()) != null) {
                 entries++;

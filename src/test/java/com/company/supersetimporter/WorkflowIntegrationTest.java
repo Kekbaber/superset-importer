@@ -14,6 +14,7 @@ import com.company.supersetimporter.service.SecretCrypto;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -29,6 +30,8 @@ import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkflowIntegrationTest {
@@ -116,6 +119,24 @@ class WorkflowIntegrationTest {
             List<Map<String, Object>> history = controller.jobs(50);
             assertEquals(1, history.size());
             assertEquals("DONE", history.get(0).get("status"));
+            assertEquals(true, history.get(0).get("archiveAvailable"));
+            assertEquals(true, history.get(0).get("sourceAvailable"));
+
+            ResponseEntity<Resource> archiveResp = controller.downloadArchive(jobId);
+            assertEquals(200, archiveResp.getStatusCode().value());
+            assertNotNull(archiveResp.getBody());
+            assertTrue(archiveResp.getBody().contentLength() > 0);
+            assertTrue(archiveResp.getHeaders().getContentDisposition().getFilename().endsWith(".zip"));
+
+            ResponseEntity<Resource> sourceResp = controller.downloadSource(jobId);
+            assertEquals(200, sourceResp.getStatusCode().value());
+            assertNotNull(sourceResp.getBody());
+            assertTrue(sourceResp.getBody().contentLength() > 0);
+
+            ArchivePreview reused = controller.reuse(jobId);
+            assertNotEquals(preview.uploadId(), reused.uploadId());
+            assertEquals(preview.fileName(), reused.fileName());
+            assertFalse(reused.dashboards().isEmpty());
         } finally {
             queue.shutdown();
             store.close();

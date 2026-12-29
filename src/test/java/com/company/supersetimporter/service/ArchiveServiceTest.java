@@ -9,6 +9,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -230,5 +233,23 @@ class ArchiveServiceTest {
         ImportRequest.Selection sel = new ImportRequest.Selection();
         assertThrows(IllegalArgumentException.class, () ->
                 svc.buildFiltered(sampleZip().toByteArray(), "assets", true, false, false, sel));
+    }
+
+    @Test
+    void restoreUploadCreatesIndependentPreviewOfSavedOriginal() throws Exception {
+        ArchiveService svc = service();
+        ArchivePreview original = svc.storeAndPreview(List.of(
+                new MockMultipartFile("files", "dash.zip", "application/zip",
+                        sampleZip().toByteArray()))).get(0);
+        Path source = svc.uploadZipPath(original.uploadId());
+
+        ArchivePreview restored = svc.restoreUpload(source);
+
+        assertNotEquals(original.uploadId(), restored.uploadId());
+        assertEquals("dash.zip", restored.fileName());
+        assertEquals(original.dashboards(), restored.dashboards());
+        Path restoredPath = svc.uploadZipPath(restored.uploadId());
+        assertTrue(Files.exists(restoredPath));
+        assertArrayEquals(Files.readAllBytes(source), Files.readAllBytes(restoredPath));
     }
 }

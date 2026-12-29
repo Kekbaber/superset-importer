@@ -259,6 +259,73 @@ public class ImportQueueService {
         }
     }
 
+    /** Filtered ZIP that was (or will be) sent to Superset for this job. */
+    public Path jobArchive(String id) {
+        Job job = requireJob(id);
+        Path zip = jobArchiveZip(job);
+        if (zip == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "archives are not available");
+        }
+        return zip;
+    }
+
+    /** Original uploaded ZIP saved for this job, if available. */
+    public Path jobSource(String id) {
+        Job job = requireJob(id);
+        Path zip = jobSourceZip(job);
+        if (zip == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "original archive is not available");
+        }
+        return zip;
+    }
+
+    private Job requireJob(String id) {
+        Job job = store.get(id);
+        if (job == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "job not found");
+        }
+        return job;
+    }
+
+    private Path jobDir(Job job) {
+        String archiveDir = job.getArchiveDir();
+        if (archiveDir == null || archiveDir.isBlank()) {
+            return null;
+        }
+        Path dir = Path.of(archiveDir).toAbsolutePath().normalize();
+        if (!dir.startsWith(uploadsDir)) {
+            return null;
+        }
+        return dir;
+    }
+
+    private static Path findTopLevelZip(Path dir) {
+        if (dir == null || !Files.isDirectory(dir)) {
+            return null;
+        }
+        try (Stream<Path> s = Files.list(dir)) {
+            return s.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".zip"))
+                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                    .findFirst()
+                    .orElse(null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private Path jobArchiveZip(Job job) {
+        return findTopLevelZip(jobDir(job));
+    }
+
+    private Path jobSourceZip(Job job) {
+        Path dir = jobDir(job);
+        if (dir == null) {
+            return null;
+        }
+        return findTopLevelZip(dir.resolve("source"));
+    }
+
     public List<Map<String, Object>> listJobs(int limit) {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Job j : store.list(limit)) {
@@ -304,6 +371,8 @@ public class ImportQueueService {
         m.put("startedAt", job.getStartedAt());
         m.put("finishedAt", job.getFinishedAt());
         m.put("finished", isFinished(job.getStatus()));
+        m.put("archiveAvailable", jobArchiveZip(job) != null);
+        m.put("sourceAvailable", jobSourceZip(job) != null);
         return m;
     }
 
