@@ -113,7 +113,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.9.0.jar
+java -jar target/superset-importer-1.9.1.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).

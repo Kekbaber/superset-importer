@@ -616,10 +616,18 @@ public class CompareService {
         Map<String, String> aIds = positionIdToUuid(a.get("position"));
         Object sPosition = parseJsonOrRaw(text(s, "position_json"));
         Map<String, String> sIds = positionIdToUuid(sPosition);
+        // Numeric chart ids in metadata (e.g. chart_configuration.crossFilters.chartsInScope)
+        // can be stale after imports (they may refer to the archive env ids while
+        // position already has the target env ids). Resolve them using the ids of
+        // both sides, keeping each side's own mapping when numeric ids collide.
+        Map<String, String> aResolve = new LinkedHashMap<>(sIds);
+        aResolve.putAll(aIds);
+        Map<String, String> sResolve = new LinkedHashMap<>(aIds);
+        sResolve.putAll(sIds);
         Map<String, String> datasetIds = serverDatasetIdToUuid == null ? Map.of() : serverDatasetIdToUuid;
-        if (!canonical(normalizeDashboardMetadata(a.get("metadata"), aIds, datasetIds))
+        if (!canonical(normalizeDashboardMetadata(a.get("metadata"), aResolve, datasetIds))
                 .equals(canonical(normalizeDashboardMetadata(
-                        parseJsonOrRaw(text(s, "json_metadata")), sIds, datasetIds)))) {
+                        parseJsonOrRaw(text(s, "json_metadata")), sResolve, datasetIds)))) {
             changed.add("metadata");
         }
         if (!normalizePosition(a.get("position")).equals(normalizePosition(sPosition))) {
@@ -1120,15 +1128,25 @@ public class CompareService {
             for (Map.Entry<?, ?> e : m.entrySet()) {
                 String k = String.valueOf(e.getKey());
                 Object v = e.getValue();
-                if ("datasource".equals(k) && v instanceof Map<?, ?> ds) {
-                    Map<String, Object> dsCopy = new LinkedHashMap<>();
-                    for (Map.Entry<?, ?> de : ds.entrySet()) {
-                        String dk = String.valueOf(de.getKey());
-                        if (!"id".equals(dk)) {
-                            dsCopy.put(dk, stripDatasourceIds(de.getValue()));
+                if ("datasource".equals(k)) {
+                    if (v instanceof Map<?, ?> ds) {
+                        Map<String, Object> dsCopy = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> de : ds.entrySet()) {
+                            String dk = String.valueOf(de.getKey());
+                            if (!"id".equals(dk)) {
+                                dsCopy.put(dk, stripDatasourceIds(de.getValue()));
+                            }
                         }
+                        copy.put(k, dsCopy);
+                    } else if (v instanceof CharSequence cs) {
+                        copy.put(k, normalizeDatasourceRef(cs.toString()));
+                    } else {
+                        copy.put(k, stripDatasourceIds(v));
                     }
-                    copy.put(k, dsCopy);
+                } else if ("slice_id".equals(k)
+                        && (v instanceof Number || v instanceof CharSequence)) {
+                    // numeric chart id is reassigned by Superset on import
+                    continue;
                 } else {
                     copy.put(k, stripDatasourceIds(v));
                 }
@@ -1143,6 +1161,15 @@ public class CompareService {
             return out;
         }
         return o;
+    }
+
+    /** Normalize "<numeric-id>__<type>" datasource references to "__<type>". */
+    private static String normalizeDatasourceRef(String ref) {
+        int i = ref.indexOf("__");
+        if (i > 0 && ref.substring(0, i).chars().allMatch(Character::isDigit)) {
+            return ref.substring(i);
+        }
+        return ref;
     }
 
     @SuppressWarnings("unchecked")
