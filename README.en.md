@@ -58,7 +58,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
    - Selecting a profile in the list fills the fields immediately; there is no separate "Load" button.
    - "Save profile" updates the selected profile; changing the name renames the profile.
    - "Clear" resets the form to create a new profile (a new profile requires a password).
-3. Select dashboard export ZIP archives (multiple allowed) — the service **parses the archives and shows a preview**:
+3. Select dashboard export ZIP archives (multiple allowed; files can be dragged and dropped onto the "Archives" block) — the service **parses the archives and shows a preview**:
    - dashboards (title, uuid, chart count),
    - charts (title, type, uuid, dataset),
    - datasets (table, catalog/schema, uuid, database),
@@ -213,3 +213,9 @@ and automatic browser launch is disabled by `IMPORTER_OPEN_BROWSER=false`. Runni
 the launcher again while the server is already running just opens the browser.
 GitHub Actions automatically builds the Windows and Linux archives on push to `main`
 and attaches them to the release on `v*` tags.
+
+## License
+
+This project is distributed under the [MIT](LICENSE) license — you are free to use, modify, and redistribute it while keeping the copyright notice and license text.
+
+This project is not affiliated with, endorsed by, or sponsored by the Apache Software Foundation; Apache Superset is a trademark of the Apache Software Foundation. No Superset/ASF logos or graphics are used in this project.

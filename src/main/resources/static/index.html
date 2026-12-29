@@ -14,6 +14,12 @@
         .ver { font-size:12px; color:var(--muted); font-weight:400; margin-left:8px; }
         .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
         .archive-card { border-top:3px solid var(--accent); }
+        .archive-drop { transition:border-color .15s, background .15s, box-shadow .15s; }
+        .archive-drop.drag-over { border-color:var(--accent); background:#eef7fa; box-shadow:0 0 0 2px rgba(25,133,160,.15); }
+        .dropzone { border:2px dashed var(--border); border-radius:8px; padding:14px 16px; text-align:center; color:var(--muted); font-size:13px; cursor:pointer; margin-bottom:10px; user-select:none; transition:border-color .15s, color .15s, background .15s; }
+        .dropzone:hover, .dropzone:focus { border-color:var(--accent); color:var(--text); outline:none; }
+        .archive-drop.drag-over .dropzone { border-color:var(--accent); color:var(--accent); background:#fff; }
+        .dropzone strong { color:var(--accent); }
         .spinner { display:inline-block; width:10px; height:10px; border:2px solid #cfd6dd;
             border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite;
             vertical-align:middle; margin-right:5px; }
@@ -30,6 +36,8 @@
         .check { display:flex; gap:6px; align-items:center; font-size:14px; margin-bottom:6px; }
         .check-inline { display:flex; gap:6px; align-items:center; font-size:13px; min-width:auto; color:var(--text); }
         #log { background:#111; color:#d7e2ee; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
+        .profile-summary { font-size:13px; color:var(--muted); margin:4px 0 2px 0; word-break:break-word; }
+        .profile-summary.dirty { color:#a05a00; }
         .log-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
         .log-title { color:var(--muted); font-size:13px; font-weight:600; margin-right:auto; }
         .log-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
@@ -86,36 +94,43 @@
         <button id="logoutBtn">Выйти</button>
     </div>
 
-    <div class="card">
+    <div class="card" id="profileCard">
         <div class="row">
             <label>Профиль</label>
             <select id="profileSelect" style="min-width:180px"></select>
+            <button id="profileToggleBtn" type="button" aria-expanded="true" aria-controls="profileDetails">Свернуть ▴</button>
             <button id="deleteBtn">Удалить</button>
         </div>
-        <div class="row">
-            <label>Имя</label>
-            <input type="text" id="name" placeholder="имя профиля" style="min-width:180px">
-            <button id="saveBtn">Сохранить профиль</button>
-            <button id="resetProfileBtn">Очистить</button>
-        </div>
-        <div class="hint" id="profileHint" style="margin:-4px 0 10px 0"></div>
-        <div class="row">
-            <label>base URL</label>
-            <input type="text" id="baseUrl" class="wide" placeholder="http://host:8088">
-        </div>
-        <div class="row">
-            <label>Логин</label>
-            <input type="text" id="username" style="min-width:160px">
-            <label style="min-width:auto">Пароль</label>
-            <input type="password" id="password" style="min-width:160px">
+        <div class="profile-summary" id="profileSummary" hidden></div>
+        <div id="profileDetails">
+            <div class="row">
+                <label>Имя</label>
+                <input type="text" id="name" placeholder="имя профиля" style="min-width:180px">
+                <button id="saveBtn">Сохранить профиль</button>
+                <button id="resetProfileBtn">Очистить</button>
+            </div>
+            <div class="hint" id="profileHint" style="margin:-4px 0 10px 0"></div>
+            <div class="row">
+                <label>base URL</label>
+                <input type="text" id="baseUrl" class="wide" placeholder="http://host:8088">
+            </div>
+            <div class="row">
+                <label>Логин</label>
+                <input type="text" id="username" style="min-width:160px">
+                <label style="min-width:auto">Пароль</label>
+                <input type="password" id="password" style="min-width:160px">
+            </div>
         </div>
     </div>
 
-    <div class="card">
+    <div class="card archive-drop" id="archiveDropCard">
         <div class="row">
             <label>Архивы</label>
             <input type="file" id="fileInput" multiple accept=".zip">
             <button id="clearBtn">Очистить</button>
+        </div>
+        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Добавить ZIP-архивы перетаскиванием или выбором файлов">
+            Перетащите ZIP-архивы сюда или <strong>выберите файлы</strong>
         </div>
         <div class="row">
             <span class="legend">
@@ -173,6 +188,9 @@
     let activeProfile = '';
     let loadedProfile = '';
     let profilesCache = [];
+    let profileExpanded = true;
+    let profileTogglePref = null;
+    try { profileTogglePref = localStorage.getItem('supersetImporter.profileExpanded'); } catch (e) { /* ignore */ }
     let uploading = false;
     let logLines = [];
     let liveLogLines = [];
@@ -381,7 +399,40 @@
     }
 
     // ---- profiles ----
+    function updateProfileSummary() {
+        const summary = $('profileSummary');
+        if (!summary) return;
+        const name = $('name').value.trim();
+        const baseUrl = $('baseUrl').value.trim();
+        const username = $('username').value.trim();
+        const dirty = !!loadedProfile && activeProfile !== loadedProfile;
+        const parts = [];
+        if (loadedProfile) parts.push('Профиль «' + loadedProfile + '»');
+        else if (name) parts.push('Новый профиль «' + name + '»');
+        if (baseUrl) parts.push(baseUrl);
+        if (username) parts.push(username);
+        let text = parts.length ? parts.join(' · ')
+            : 'Профиль не выбран — нажмите «Изменить», чтобы заполнить данные';
+        if (dirty) text += ' · есть несохранённые изменения';
+        summary.textContent = text;
+    }
+
+    function setProfileExpanded(expanded, persist) {
+        profileExpanded = !!expanded;
+        $('profileDetails').hidden = !profileExpanded;
+        $('profileSummary').hidden = profileExpanded;
+        const btn = $('profileToggleBtn');
+        btn.textContent = profileExpanded ? 'Свернуть ▴' : 'Изменить ▾';
+        btn.setAttribute('aria-expanded', profileExpanded ? 'true' : 'false');
+        if (persist) {
+            profileTogglePref = profileExpanded ? '1' : '0';
+            try { localStorage.setItem('supersetImporter.profileExpanded', profileTogglePref); } catch (e) { /* ignore */ }
+        }
+        updateProfileSummary();
+    }
+
     function updateProfileHint() {
+        updateProfileSummary();
         const hint = $('profileHint');
         if (!hint) return;
         if (loadedProfile) {
@@ -433,6 +484,8 @@
         const p = profilesCache.find(x => x.name === name);
         if (p) {
             applyProfileToForm(p);
+            if (profileTogglePref === '1') setProfileExpanded(true, false);
+            else setProfileExpanded(false, false);
             scheduleCompare();
         }
     }
@@ -446,10 +499,12 @@
         $('profileSelect').value = '';
         loadedProfile = '';
         activeProfile = '';
+        setProfileExpanded(true, true);
         updateProfileHint();
     }
 
     $('profileSelect').addEventListener('change', () => loadSelectedProfile());
+    $('profileToggleBtn').onclick = () => setProfileExpanded(!profileExpanded, true);
     $('resetProfileBtn').onclick = () => {
         resetProfileForm();
         appendLog('Форма профиля очищена — можно создать новый профиль');
@@ -521,9 +576,10 @@
         updateProfileHint();
     };
 
+    $('name').addEventListener('input', updateProfileSummary);
     ['baseUrl', 'username'].forEach(id => {
         $(id).addEventListener('input', () => {
-            if (!loadedProfile) return;
+            if (!loadedProfile) { updateProfileSummary(); return; }
             const p = profilesCache.find(x => x.name === loadedProfile);
             const dirty = !p || p.baseUrl !== $('baseUrl').value || p.username !== $('username').value;
             activeProfile = dirty ? '' : loadedProfile;
@@ -852,15 +908,27 @@
     });
 
     // ---- upload / preview ----
-    $('fileInput').onchange = async () => {
-        const picked = [...$('fileInput').files];
-        $('fileInput').value = '';
+    async function analyzeFiles(files) {
+        const picked = Array.from(files || []);
         if (!picked.length) return;
+        if (uploading) {
+            $('analyzeHint').textContent = 'Дождитесь завершения анализа текущих архивов';
+            return;
+        }
+        const zipFiles = picked.filter(f => f.name.toLowerCase().endsWith('.zip'));
+        const skipped = picked.filter(f => !f.name.toLowerCase().endsWith('.zip'));
+        if (skipped.length) {
+            appendLog('Пропущены не-ZIP файлы: ' + skipped.map(f => f.name).join(', '));
+        }
+        if (!zipFiles.length) {
+            $('analyzeHint').textContent = 'Нужны файлы .zip';
+            return;
+        }
         uploading = true;
         $('analyzeHint').textContent = 'Анализ архивов...';
         try {
             const fd = new FormData();
-            picked.forEach(f => fd.append('files', f));
+            zipFiles.forEach(f => fd.append('files', f));
             const res = await api('/api/archives/preview', { method: 'POST', body: fd });
             if (!res.ok) {
                 appendLog('Ошибка анализа: ' + await errorText(res));
@@ -882,7 +950,47 @@
         } finally {
             uploading = false;
         }
+    }
+
+    $('fileInput').onchange = () => {
+        const picked = [...$('fileInput').files];
+        $('fileInput').value = '';
+        analyzeFiles(picked);
     };
+
+    const dropCard = $('archiveDropCard');
+    const dropZone = $('dropZone');
+    let dragDepth = 0;
+    function dragHasFiles(e) {
+        return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+    }
+    dropZone.onclick = () => { if (!uploading) $('fileInput').click(); };
+    dropZone.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            dropZone.click();
+        }
+    };
+    ['dragenter', 'dragover'].forEach(evt => dropCard.addEventListener(evt, e => {
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        if (evt === 'dragenter') dragDepth++;
+        dropCard.classList.add('drag-over');
+    }));
+    dropCard.addEventListener('dragleave', () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (!dragDepth) dropCard.classList.remove('drag-over');
+    });
+    dropCard.addEventListener('drop', e => {
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        dragDepth = 0;
+        dropCard.classList.remove('drag-over');
+        analyzeFiles(e.dataTransfer.files);
+    });
+    window.addEventListener('dragover', e => { if (dragHasFiles(e)) e.preventDefault(); });
+    window.addEventListener('drop', e => { if (dragHasFiles(e)) e.preventDefault(); });
 
     $('clearBtn').onclick = () => { archives = []; renderArchives(); resetCompare(); };
 
@@ -1256,6 +1364,7 @@
         location.href = '/login.html';
     };
 
+    setProfileExpanded(true, false);
     updateProfileHint();
     loadVersion();
     loadProfiles();
