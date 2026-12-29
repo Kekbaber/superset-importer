@@ -22,12 +22,13 @@ import java.time.Duration;
 import java.util.Locale;
 
 /**
- * Helpers for the portable Windows build (jpackage app-image).
+ * Helpers for the portable Windows/Linux builds (jpackage app-image).
  *
  * <p>In portable mode all data lives in a {@code data} folder next to the
- * executable, so the whole application folder can be copied to a USB drive and
- * run from any working directory. The browser is opened automatically once the
- * web server is ready.</p>
+ * application image (next to {@code SupersetImporter.exe} on Windows or
+ * {@code SupersetImporter/bin/SupersetImporter} on Linux), so the whole
+ * application folder can be copied to a USB drive and run from any working
+ * directory. The browser is opened automatically once the web server is ready.</p>
  */
 public final class PortableSupport {
 
@@ -56,7 +57,14 @@ public final class PortableSupport {
         String appPath = System.getProperty("jpackage.app-path");
         if (appPath != null && !appPath.isBlank()) {
             Path launcher = Path.of(appPath).toAbsolutePath().normalize();
-            return launcher.getParent() != null ? launcher.getParent() : launcher;
+            Path parent = launcher.getParent();
+            if (parent != null && parent.getFileName() != null
+                    && "bin".equals(parent.getFileName().toString())
+                    && parent.getParent() != null) {
+                // Linux app-image launcher lives in <app>/bin/<name>; data belongs in <app>/data.
+                return parent.getParent();
+            }
+            return parent != null ? parent : launcher;
         }
         String appDir = System.getProperty("importer.app-dir");
         if (appDir != null && !appDir.isBlank()) {
@@ -222,11 +230,16 @@ public final class PortableSupport {
                 return true;
             }
         } catch (Exception ignored) {
-            // fall through to the Windows shell fallback
+            // fall through to the OS shell fallback
         }
         try {
-            if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            if (os.contains("win")) {
                 new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start();
+                return true;
+            }
+            if (os.contains("linux")) {
+                new ProcessBuilder("xdg-open", url).start();
                 return true;
             }
         } catch (IOException ignored) {

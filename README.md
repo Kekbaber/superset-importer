@@ -161,3 +161,35 @@ package-windows.cmd
   `IMPORTER_OPEN_BROWSER=false`, остальные `IMPORTER_*` работают как обычно;
 - exe не подписан, поэтому Windows SmartScreen может показать предупреждение
   «Неизвестный издатель» — выберите «Подробнее» → «Выполнить в любом случае».
+
+## Портативная сборка для Linux (без JRE)
+
+Аналогично Windows можно собрать портативную папку со встроенным рантаймом
+для Linux x64. Нужны JDK 21 (с `jpackage`/`jlink` в `PATH`), Maven и `tar`.
+Сборка выполняется на Linux (в CI — на `ubuntu-latest`):
+
+```bash
+./package-linux.sh
+```
+
+Скрипт создаст:
+
+- `target/dist/SupersetImporter/` — готовая папка: `bin/SupersetImporter`,
+  `lib/` и встроенный рантайм;
+- `target/dist/SupersetImporter-<version>-linux-x64.tar.gz` — тот же комплект архивом.
+
+Использование:
+
+1. Распакуйте архив в любую папку.
+2. Запустите `./SupersetImporter/bin/SupersetImporter`.
+3. Откройте <http://127.0.0.1:8090/> (вход по умолчанию `admin`/`admin`;
+   браузер открывается автоматически, если доступен графический сеанс).
+
+Особенности портативного режима Linux такие же, как у Windows: сервер
+слушает только `127.0.0.1`, данные (`profiles.json`, H2, `uploads`, `logs`,
+ключи, `auth.hash`) лежат в `data/` рядом с папкой `SupersetImporter`, логи
+пишутся в `data/logs/app.log`, порт меняется через `--server.port=8091`,
+автооткрытие браузера отключается `IMPORTER_OPEN_BROWSER=false`. Если запустить
+лаунчер повторно при уже работающем сервере, он просто откроет браузер.
+GitHub Actions собирает Windows- и Linux-архивы автоматически на push в `main`
+и прикрепляет их к релизу на тегах `v*`.

@@ -53,6 +53,14 @@ class PortableSupportTest {
     }
 
     @Test
+    void resolvesAppDirFromLinuxBinLauncherPath() {
+        Path launcher = tmp.resolve("SupersetImporter").resolve("bin").resolve("SupersetImporter");
+        System.setProperty("jpackage.app-path", launcher.toString());
+        assertEquals(tmp.resolve("SupersetImporter").toAbsolutePath().normalize(),
+                PortableSupport.resolveAppDir());
+    }
+
+    @Test
     void configuresAllPathsNextToExecutable() throws Exception {
         System.setProperty("importer.app-dir", tmp.toString());
         PortableSupport.configureDataDir();
