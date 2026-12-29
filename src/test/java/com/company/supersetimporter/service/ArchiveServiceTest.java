@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -162,6 +163,59 @@ class ArchiveServiceTest {
         assertFalse(names.stream().anyMatch(n -> n.contains("dashboards/")));
         assertFalse(names.stream().anyMatch(n -> n.contains("charts/")));
         assertFalse(names.stream().anyMatch(n -> n.contains("datasets/")));
+    }
+
+    @Test
+    void remapDatasetToTargetDatabaseDropsArchiveDatabase() throws Exception {
+        ArchiveService svc = service();
+        ImportRequest.Selection sel = new ImportRequest.Selection();
+        sel.dashboards = List.of("dash-1");
+        sel.charts = List.of("chart-1");
+        sel.datasets = List.of("ds-1");
+        sel.databases = List.of("db-1");
+
+        Map<String, ArchiveService.DatasetTarget> targets = Map.of(
+                "ds-1", new ArchiveService.DatasetTarget("db-target", "target_cat", "public"));
+
+        byte[] out = svc.buildFiltered(sampleZip().toByteArray(), "assets", false,
+                false, false, sel, targets);
+        String ds = entryContent(out, "datasets/ds.yaml");
+        assertNotNull(ds);
+        assertTrue(ds.contains("database_uuid: db-target"), ds);
+        assertTrue(ds.contains("catalog: target_cat"), ds);
+        assertTrue(ds.contains("schema: public"), ds);
+        assertTrue(ds.contains("table_name: t1"), ds);
+        List<String> names = entries(out);
+        assertTrue(names.stream().noneMatch(n -> n.contains("databases/")), names.toString());
+        assertTrue(names.stream().anyMatch(n -> n.contains("charts/c1.yaml")));
+        String meta = entryContent(out, "metadata.yaml");
+        assertTrue(meta.contains("type: assets"));
+    }
+
+    @Test
+    void remapKeepsArchiveDatabaseStillUsedByNonRemappedDataset() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(bos)) {
+            put(z, "exp/metadata.yaml", "version: 1.0.0\ntype: Dashboard\ntimestamp: 'x'\n");
+            put(z, "exp/databases/db.yaml", "database_name: mydb\nuuid: db-1\n");
+            put(z, "exp/datasets/ds1.yaml",
+                    "table_name: t1\ncatalog: cat\nschema: null\nuuid: ds-1\ndatabase_uuid: db-1\n");
+            put(z, "exp/datasets/ds2.yaml",
+                    "table_name: t2\ncatalog: cat\nschema: null\nuuid: ds-2\ndatabase_uuid: db-1\n");
+        }
+        ArchiveService svc = service();
+        ImportRequest.Selection sel = new ImportRequest.Selection();
+        sel.datasets = List.of("ds-1", "ds-2");
+        sel.databases = List.of("db-1");
+        Map<String, ArchiveService.DatasetTarget> targets = Map.of(
+                "ds-1", new ArchiveService.DatasetTarget("db-target", "target_cat", "public"));
+
+        byte[] out = svc.buildFiltered(bos.toByteArray(), "assets", false,
+                false, false, sel, targets);
+        List<String> names = entries(out);
+        assertTrue(names.stream().anyMatch(n -> n.contains("databases/db.yaml")), names.toString());
+        assertTrue(entryContent(out, "datasets/ds1.yaml").contains("database_uuid: db-target"));
+        assertTrue(entryContent(out, "datasets/ds2.yaml").contains("database_uuid: db-1"));
     }
 
     @Test

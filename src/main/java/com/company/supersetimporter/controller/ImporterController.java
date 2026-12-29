@@ -145,6 +145,9 @@ public class ImporterController {
         // existing charts/datasets on the target server are reused by uuid.
         compareService.validateDashboardOnly(baseUrl, username, effectivePassword, req.archives);
 
+        Map<String, Map<String, ArchiveService.DatasetTarget>> remaps =
+                compareService.resolveDatasetRemaps(baseUrl, username, effectivePassword, req.archives);
+
         List<String> jobIds = new ArrayList<>();
         for (ImportRequest.ArchiveSpec spec : req.archives) {
             if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
@@ -154,13 +157,18 @@ public class ImporterController {
             if (!ENDPOINTS.contains(endpoint)) {
                 throw new IllegalArgumentException("unknown endpoint: " + endpoint);
             }
-            boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
+            Map<String, ArchiveService.DatasetTarget> targetMap =
+                    remaps.getOrDefault(spec.uploadId, Map.of());
+            boolean remapApplied = "assets".equals(endpoint) && !targetMap.isEmpty();
+            // Re-attaching datasets to an existing target DB requires sparse import
+            // (the archive's own database config must not be imported).
+            boolean removeDb = "assets".equals(endpoint) && (spec.removeDb || remapApplied);
             boolean syncColumns = "dataset".equals(endpoint) && spec.syncColumns;
             boolean syncMetrics = "dataset".equals(endpoint) && spec.syncMetrics;
 
             ArchiveService.Uploaded upload = archiveService.loadUpload(spec.uploadId);
             byte[] filtered = archiveService.buildFiltered(
-                    upload.bytes(), endpoint, removeDb, syncColumns, syncMetrics, spec.selection);
+                    upload.bytes(), endpoint, removeDb, syncColumns, syncMetrics, spec.selection, targetMap);
 
             String jobId = UUID.randomUUID().toString();
             Path jobDir = archiveService.createJobArchive(jobId, upload.fileName(), filtered);

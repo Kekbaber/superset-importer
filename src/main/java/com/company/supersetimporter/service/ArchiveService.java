@@ -230,9 +230,25 @@ public class ArchiveService {
      * to {@code assets}; for other endpoints the {@code type} line is removed so
      * any importer accepts the file.
      */
+    /**
+     * Target metadata used to re-attach an existing dataset (matched by UUID on the
+     * target server) to the database it already uses there. Superset refuses to
+     * move an existing dataset to another database during import (same-UUID insert
+     * conflicts), so the bundle has to reference the target's database/catalog/schema.
+     */
+    public record DatasetTarget(String databaseUuid, String catalog, String schema) {
+    }
+
     public byte[] buildFiltered(byte[] zip, String endpoint, boolean removeDb,
                                 boolean syncColumns, boolean syncMetrics,
                                 ImportRequest.Selection selection) throws IOException {
+        return buildFiltered(zip, endpoint, removeDb, syncColumns, syncMetrics, selection, Map.of());
+    }
+
+    public byte[] buildFiltered(byte[] zip, String endpoint, boolean removeDb,
+                                boolean syncColumns, boolean syncMetrics,
+                                ImportRequest.Selection selection,
+                                Map<String, DatasetTarget> datasetTargets) throws IOException {
         Parsed p = parse(zip);
         String ep = endpoint == null ? "assets" : endpoint;
 
@@ -321,6 +337,26 @@ public class ArchiveService {
             throw new IllegalArgumentException("nothing selected for archive");
         }
 
+        Map<String, DatasetTarget> remaps = datasetTargets == null ? Map.of() : datasetTargets;
+        // Original archive database files that only served datasets re-attached to
+        // another (already existing on the target) database must not be imported.
+        Set<String> movedFromDb = new HashSet<>();
+        Set<String> stillUsedArchiveDb = new HashSet<>();
+        for (DatasetRaw ds : p.datasets.values()) {
+            if (ds.uuid == null || !selDataset.contains(ds.uuid) || ds.databaseUuid == null) {
+                continue;
+            }
+            DatasetTarget t = remaps.get(ds.uuid);
+            if (t != null && t.databaseUuid() != null
+                    && !t.databaseUuid().equals(ds.databaseUuid)) {
+                movedFromDb.add(ds.databaseUuid);
+            } else {
+                stillUsedArchiveDb.add(ds.databaseUuid);
+            }
+        }
+        Set<String> dropArchiveDb = new HashSet<>(movedFromDb);
+        dropArchiveDb.removeAll(stillUsedArchiveDb);
+
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ZipOutputStream zout = new ZipOutputStream(bos)) {
             String root = p.rootName;
@@ -340,7 +376,8 @@ public class ArchiveService {
                     include = raw != null && raw.uuid != null && selDataset.contains(raw.uuid);
                 } else if (rel.startsWith("databases/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    include = raw != null && raw.uuid != null && selDb.contains(raw.uuid);
+                    include = raw != null && raw.uuid != null && selDb.contains(raw.uuid)
+                            && !dropArchiveDb.contains(raw.uuid);
                 } else if (rel.startsWith("themes/")) {
                     include = "assets".equals(ep);
                 } else {
@@ -353,6 +390,12 @@ public class ArchiveService {
                 if (rel.equals("metadata.yaml")) {
                     content = transformMetadata(new String(content, StandardCharsets.UTF_8), ep)
                             .getBytes(StandardCharsets.UTF_8);
+                } else if (rel.startsWith("datasets/")) {
+                    RawUuid raw = p.rawByFile.get(rel);
+                    DatasetTarget target = raw != null && raw.uuid != null ? remaps.get(raw.uuid) : null;
+                    if (target != null) {
+                        content = rewriteDatasetTarget(content, target);
+                    }
                 }
                 zout.putNextEntry(new ZipEntry(root + "/" + rel));
                 zout.write(content);
@@ -371,6 +414,24 @@ public class ArchiveService {
         }
         // Other importers accept metadata without a `type` line.
         return TYPE_LINE.matcher(content).replaceAll("");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static byte[] rewriteDatasetTarget(byte[] content, DatasetTarget target) throws IOException {
+        try {
+            Yaml yaml = new Yaml();
+            Object loaded = yaml.load(new String(content, StandardCharsets.UTF_8));
+            if (!(loaded instanceof Map<?, ?> raw)) {
+                return content;
+            }
+            Map<Object, Object> map = new LinkedHashMap<>((Map<Object, Object>) raw);
+            map.put("database_uuid", target.databaseUuid());
+            map.put("catalog", target.catalog());
+            map.put("schema", target.schema());
+            return yaml.dump(map).getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new IOException("cannot rewrite dataset YAML: " + e.getMessage(), e);
+        }
     }
 
     // ---------------------------------------------------------------------
