@@ -164,6 +164,53 @@ class CompareServiceTest {
     }
 
     @Test
+    void dashboardStaleChartIdsInCrossFiltersResolvedAcrossEnvironments() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("dashboard_title", "D");
+        archive.put("slug", null);
+        archive.put("published", false);
+        archive.put("css", "");
+        Map<String, Object> posA = new LinkedHashMap<>();
+        posA.put("CHART-old1", Map.of("type", "CHART", "parents", List.of("ROOT_ID"),
+                "meta", Map.of("width", 6, "height", 10, "chartId", 100, "uuid", "uuid-a")));
+        posA.put("CHART-old2", Map.of("type", "CHART", "parents", List.of("ROOT_ID"),
+                "meta", Map.of("width", 6, "height", 10, "chartId", 200, "uuid", "uuid-b")));
+        archive.put("position", posA);
+        Map<String, Object> cfgA = new LinkedHashMap<>();
+        cfgA.put("id", 100);
+        cfgA.put("crossFilters", Map.of("scope", "global", "chartsInScope", List.of(100, 200)));
+        Map<String, Object> metaA = new LinkedHashMap<>();
+        metaA.put("chart_configuration", Map.of("100", cfgA));
+        archive.put("metadata", metaA);
+
+        // Target env: position has new numeric ids, but crossFilters still hold stale archive ids.
+        Map<String, Object> posB = new LinkedHashMap<>();
+        posB.put("CHART-new1", Map.of("type", "CHART", "parents", List.of("ROOT_ID"),
+                "meta", Map.of("width", 6, "height", 10, "chartId", 5, "uuid", "uuid-a")));
+        posB.put("CHART-new2", Map.of("type", "CHART", "parents", List.of("ROOT_ID"),
+                "meta", Map.of("width", 6, "height", 10, "chartId", 6, "uuid", "uuid-b")));
+        Map<String, Object> cfgB = new LinkedHashMap<>();
+        cfgB.put("id", 5);
+        cfgB.put("crossFilters", Map.of("scope", "global", "chartsInScope", List.of(100, 200)));
+        Map<String, Object> metaB = new LinkedHashMap<>();
+        metaB.put("chart_configuration", Map.of("5", cfgB));
+
+        String json = "{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,\"css\":\"\","
+                + "\"json_metadata\":" + MAPPER.writeValueAsString(MAPPER.writeValueAsString(metaB))
+                + ",\"position_json\":" + MAPPER.writeValueAsString(MAPPER.writeValueAsString(posB)) + "}";
+        JsonNode server = MAPPER.readTree(json);
+        assertFalse(CompareService.dashboardChangedFields(archive, server).contains("metadata"));
+
+        // A genuinely different cross-filter scope must still be reported.
+        cfgB.put("crossFilters", Map.of("scope", "global", "chartsInScope", List.of(100)));
+        String changedJson = "{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,\"css\":\"\","
+                + "\"json_metadata\":" + MAPPER.writeValueAsString(MAPPER.writeValueAsString(metaB))
+                + ",\"position_json\":" + MAPPER.writeValueAsString(MAPPER.writeValueAsString(posB)) + "}";
+        assertTrue(CompareService.dashboardChangedFields(archive, MAPPER.readTree(changedJson))
+                .contains("metadata"));
+    }
+
+    @Test
     void filterScopesAndDefaultFiltersNormalized() throws Exception {
         Map<String, Object> archive = new LinkedHashMap<>();
         archive.put("dashboard_title", "D");
@@ -210,6 +257,33 @@ class CompareServiceTest {
                 + "\"description\":null,\"params\":\"{\\\"row_limit\\\":100}\","
                 + "\"query_context\":\"{\\\"datasource\\\":{\\\"id\\\":99,\\\"type\\\":\\\"table\\\"},"
                 + "\\\"force\\\":true}\"}");
+        assertTrue(CompareService.chartChanged(archive, changed));
+    }
+
+    @Test
+    void chartQueryContextIgnoresDatasourceStringAndSliceId() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("slice_name", "C");
+        archive.put("viz_type", "table");
+        archive.put("description", null);
+        archive.put("params", Map.of("row_limit", 100));
+        archive.put("query_context",
+                "{\"datasource\":{\"id\":251,\"type\":\"table\"},"
+                        + "\"form_data\":{\"datasource\":\"251__table\",\"slice_id\":1343,"
+                        + "\"row_limit\":100},\"force\":false}");
+
+        JsonNode server = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\","
+                + "\"description\":null,\"params\":\"{\\\"row_limit\\\":100,\\\"annotation_layers\\\":[]}\","
+                + "\"query_context\":\"{\\\"datasource\\\":{\\\"id\\\":20,\\\"type\\\":\\\"table\\\"},"
+                + "\\\"form_data\\\":{\\\"datasource\\\":\\\"20__table\\\",\\\"slice_id\\\":305,"
+                + "\\\"row_limit\\\":100},\\\"force\\\":false}\"}");
+        assertFalse(CompareService.chartChanged(archive, server));
+
+        JsonNode changed = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\","
+                + "\"description\":null,\"params\":\"{\\\"row_limit\\\":100}\","
+                + "\"query_context\":\"{\\\"datasource\\\":{\\\"id\\\":20,\\\"type\\\":\\\"table\\\"},"
+                + "\\\"form_data\\\":{\\\"datasource\\\":\\\"20__table\\\",\\\"slice_id\\\":305,"
+                + "\\\"row_limit\\\":500},\\\"force\\\":false}\"}");
         assertTrue(CompareService.chartChanged(archive, changed));
     }
 
