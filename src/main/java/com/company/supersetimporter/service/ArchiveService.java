@@ -5,11 +5,15 @@ import com.company.supersetimporter.model.ImportRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,7 +96,7 @@ public class ArchiveService {
 
         Parsed parsed;
         try {
-            parsed = parse(bytes);
+            parsed = parse(bytes, true);
         } catch (Exception e) {
             throw new IllegalArgumentException(name + ": cannot read archive: " + e.getMessage());
         }
@@ -134,73 +138,100 @@ public class ArchiveService {
     }
 
     public ArchiveData analyze(String uploadId) {
-        Uploaded up = loadUpload(uploadId);
-        byte[] bytes = up.bytes();
-        Parsed parsed;
+        Path file = uploadZipPath(uploadId);
+        long size = fileSize(file);
         try {
-            parsed = parse(bytes);
-        } catch (Exception e) {
+            return analyzeParsed(uploadId, file.getFileName().toString(), size, parse(file, true));
+        } catch (IOException e) {
             throw new IllegalArgumentException("cannot parse archive: " + e.getMessage());
         }
-        ArchivePreview preview = toPreview(uploadId, up.fileName(), bytes.length, parsed);
-        return new ArchiveData(preview, parsed.rawDashboards, parsed.rawCharts,
-                parsed.rawDatasets, parsed.rawDatabases);
+    }
+
+    public ArchiveData analyze(Path zip) {
+        long size = fileSize(zip);
+        try {
+            return analyzeParsed("", zip.getFileName().toString(), size, parse(zip, true));
+        } catch (IOException e) {
+            throw new IllegalArgumentException("cannot parse archive: " + e.getMessage());
+        }
     }
 
     public ArchiveData analyzeBytes(byte[] zip) {
         try {
-            Parsed parsed = parse(zip);
-            ArchivePreview preview = toPreview("", "archive.zip", zip.length, parsed);
-            return new ArchiveData(preview, parsed.rawDashboards, parsed.rawCharts,
-                    parsed.rawDatasets, parsed.rawDatabases);
-        } catch (Exception e) {
+            return analyzeParsed("", "archive.zip", zip.length, parse(zip, true));
+        } catch (IOException e) {
             throw new IllegalArgumentException("cannot parse archive: " + e.getMessage());
         }
+    }
+
+    private static long fileSize(Path file) {
+        try {
+            return Files.size(file);
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    private ArchiveData analyzeParsed(String uploadId, String fileName, long size, Parsed parsed) {
+        ArchivePreview preview = toPreview(uploadId, fileName, size, parsed);
+        return new ArchiveData(preview, parsed.rawDashboards, parsed.rawCharts,
+                parsed.rawDatasets, parsed.rawDatabases);
     }
 
     /** Human-readable title of the main objects in a filtered archive (for history/log). */
     public String targetName(byte[] zip) {
         try {
-            Parsed p = parse(zip);
-            java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
-            for (DashboardRaw d : p.dashboards) {
-                if (d.title() != null && !d.title().isBlank()) {
-                    names.add(d.title());
-                }
-            }
-            if (names.isEmpty()) {
-                for (ChartRaw c : p.charts.values()) {
-                    if (c.name() != null && !c.name().isBlank()) {
-                        names.add(c.name());
-                    }
-                }
-            }
-            if (names.isEmpty()) {
-                for (DatasetRaw d : p.datasets.values()) {
-                    if (d.tableName() != null && !d.tableName().isBlank()) {
-                        names.add(d.tableName());
-                    }
-                }
-            }
-            if (names.isEmpty()) {
-                for (DatabaseRaw d : p.databases.values()) {
-                    if (d.name() != null && !d.name().isBlank()) {
-                        names.add(d.name());
-                    }
-                }
-            }
-            String joined = String.join(", ", names);
-            return joined.length() > 990 ? joined.substring(0, 987) + "..." : joined;
+            return targetNameOf(parse(zip, false));
         } catch (Exception e) {
             return null;
         }
     }
 
+    public String targetName(Path zip) {
+        try {
+            return targetNameOf(parse(zip, false));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String targetNameOf(Parsed p) {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        for (DashboardRaw d : p.dashboards) {
+            if (d.title() != null && !d.title().isBlank()) {
+                names.add(d.title());
+            }
+        }
+        if (names.isEmpty()) {
+            for (ChartRaw c : p.charts.values()) {
+                if (c.name() != null && !c.name().isBlank()) {
+                    names.add(c.name());
+                }
+            }
+        }
+        if (names.isEmpty()) {
+            for (DatasetRaw d : p.datasets.values()) {
+                if (d.tableName() != null && !d.tableName().isBlank()) {
+                    names.add(d.tableName());
+                }
+            }
+        }
+        if (names.isEmpty()) {
+            for (DatabaseRaw d : p.databases.values()) {
+                if (d.name() != null && !d.name().isBlank()) {
+                    names.add(d.name());
+                }
+            }
+        }
+        String joined = String.join(", ", names);
+        return joined.length() > 990 ? joined.substring(0, 987) + "..." : joined;
+    }
+
     public record Uploaded(String uploadId, String fileName, byte[] bytes) {
     }
 
-    /** Load a previously uploaded archive by uploadId. */
-    public Uploaded loadUpload(String uploadId) {
+    /** Path to the stored ZIP for an already uploaded archive. */
+    public Path uploadZipPath(String uploadId) {
         if (uploadId == null || !uploadId.matches("[0-9a-fA-F-]{36}")) {
             throw new IllegalArgumentException("invalid uploadId");
         }
@@ -214,6 +245,16 @@ public class ArchiveService {
             if (file == null) {
                 throw new IllegalArgumentException("upload not found: " + uploadId);
             }
+            return file;
+        } catch (IOException e) {
+            throw new RuntimeException("cannot read upload: " + e.getMessage(), e);
+        }
+    }
+
+    /** Load a previously uploaded archive by uploadId. */
+    public Uploaded loadUpload(String uploadId) {
+        Path file = uploadZipPath(uploadId);
+        try {
             return new Uploaded(uploadId, file.getFileName().toString(), Files.readAllBytes(file));
         } catch (IOException e) {
             throw new RuntimeException("cannot read upload: " + e.getMessage(), e);
@@ -249,101 +290,59 @@ public class ArchiveService {
                                 boolean syncColumns, boolean syncMetrics,
                                 ImportRequest.Selection selection,
                                 Map<String, DatasetTarget> datasetTargets) throws IOException {
-        Parsed p = parse(zip);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        writeFiltered(zip, endpoint, removeDb, syncColumns, syncMetrics, selection, datasetTargets, bos);
+        return bos.toByteArray();
+    }
+
+    private void writeFiltered(byte[] zip, String endpoint, boolean removeDb,
+                               boolean syncColumns, boolean syncMetrics,
+                               ImportRequest.Selection selection,
+                               Map<String, DatasetTarget> datasetTargets,
+                               OutputStream out) throws IOException {
+        Parsed p = parse(new ByteArrayInputStream(zip), false);
+        FilterPlan plan = planFilter(p, endpoint, removeDb, selection, datasetTargets);
+        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            writeFilteredEntries(p, zin, plan, out);
+        }
+    }
+
+    private void writeFiltered(Path sourceZip, String endpoint, boolean removeDb,
+                               boolean syncColumns, boolean syncMetrics,
+                               ImportRequest.Selection selection,
+                               Map<String, DatasetTarget> datasetTargets,
+                               OutputStream out) throws IOException {
+        Parsed p = parse(sourceZip, false);
+        FilterPlan plan = planFilter(p, endpoint, removeDb, selection, datasetTargets);
+        try (ZipInputStream zin = new ZipInputStream(Files.newInputStream(sourceZip))) {
+            writeFilteredEntries(p, zin, plan, out);
+        }
+    }
+
+    private record FilterPlan(String endpoint, Set<String> dashboards, Set<String> charts,
+                              Set<String> datasets, Set<String> databases,
+                              Set<String> dropArchiveDb,
+                              Map<String, DatasetTarget> remaps) {
+    }
+
+    private FilterPlan planFilter(Parsed p, String endpoint, boolean removeDb,
+                                  ImportRequest.Selection selection,
+                                  Map<String, DatasetTarget> datasetTargets) {
         String ep = endpoint == null ? "assets" : endpoint;
-
-        Set<String> selDash = new HashSet<>();
-        Set<String> selChart = new HashSet<>();
-        Set<String> selDataset = new HashSet<>();
-        Set<String> selDb = new HashSet<>();
-        if (selection != null) {
-            if (selection.dashboards != null) selDash.addAll(selection.dashboards);
-            if (selection.charts != null) selChart.addAll(selection.charts);
-            if (selection.datasets != null) selDataset.addAll(selection.datasets);
-            if (selection.databases != null) selDb.addAll(selection.databases);
-        }
-
-        boolean skipDb = "assets".equals(ep) && removeDb;
-        if (skipDb) {
-            selDb.clear();
-        }
-        boolean dashboardOnly = "dashboard_only".equals(ep);
-
-        switch (ep) {
-            case "dashboard", "dashboard_only" -> {
-                selChart.clear();
-                selDataset.clear();
-                selDb.clear();
-            }
-            case "chart" -> {
-                selDash.clear();
-                selDataset.clear();
-                selDb.clear();
-            }
-            case "dataset" -> {
-                selDash.clear();
-                selChart.clear();
-                selDb.clear();
-            }
-            case "database" -> {
-                selDash.clear();
-                selChart.clear();
-                selDataset.clear();
-            }
-            default -> {
-                // assets: all categories selectable
-            }
-        }
-
-        // Dependency closure: dashboard -> charts -> datasets -> databases.
-        // For dashboard_only the dashboard is sent alone (assets+sparse reuses
-        // existing charts/datasets on the server).
-        boolean changed = !dashboardOnly;
-        if (dashboardOnly) {
-            selChart.clear();
-            selDataset.clear();
-            selDb.clear();
-        }
-        while (changed) {
-            changed = false;
-            for (DashboardRaw d : p.dashboards) {
-                if (d.uuid != null && selDash.contains(d.uuid)) {
-                    for (String cu : d.chartUuids) {
-                        if (p.charts.containsKey(cu) && selChart.add(cu)) {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            for (ChartRaw c : p.charts.values()) {
-                if (c.uuid != null && selChart.contains(c.uuid)
-                        && c.datasetUuid != null && p.datasets.containsKey(c.datasetUuid)
-                        && selDataset.add(c.datasetUuid)) {
-                    changed = true;
-                }
-            }
-            if (!skipDb) {
-                for (DatasetRaw ds : p.datasets.values()) {
-                    if (ds.uuid != null && selDataset.contains(ds.uuid)
-                            && ds.databaseUuid != null && p.databases.containsKey(ds.databaseUuid)
-                            && selDb.add(ds.databaseUuid)) {
-                        changed = true;
-                    }
-                }
-            }
-        }
-
-        if (selDash.isEmpty() && selChart.isEmpty() && selDataset.isEmpty() && selDb.isEmpty()) {
+        ArchivePreview preview = toPreview("", "", 0, p);
+        SelectionResolver.Sets sets = SelectionResolver.resolve(preview, ep, removeDb, selection);
+        if (sets.dashboards().isEmpty() && sets.charts().isEmpty()
+                && sets.datasets().isEmpty() && sets.databases().isEmpty()) {
             throw new IllegalArgumentException("nothing selected for archive");
         }
-
         Map<String, DatasetTarget> remaps = datasetTargets == null ? Map.of() : datasetTargets;
+
         // Original archive database files that only served datasets re-attached to
         // another (already existing on the target) database must not be imported.
         Set<String> movedFromDb = new HashSet<>();
         Set<String> stillUsedArchiveDb = new HashSet<>();
         for (DatasetRaw ds : p.datasets.values()) {
-            if (ds.uuid == null || !selDataset.contains(ds.uuid) || ds.databaseUuid == null) {
+            if (ds.uuid == null || !sets.datasets().contains(ds.uuid) || ds.databaseUuid == null) {
                 continue;
             }
             DatasetTarget t = remaps.get(ds.uuid);
@@ -356,53 +355,80 @@ public class ArchiveService {
         }
         Set<String> dropArchiveDb = new HashSet<>(movedFromDb);
         dropArchiveDb.removeAll(stillUsedArchiveDb);
+        return new FilterPlan(ep, sets.dashboards(), sets.charts(), sets.datasets(), sets.databases(),
+                dropArchiveDb, remaps);
+    }
 
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        try (ZipOutputStream zout = new ZipOutputStream(bos)) {
+    private void writeFilteredEntries(Parsed p, ZipInputStream zin, FilterPlan plan,
+                                      OutputStream out) throws IOException {
+        byte[] buf = new byte[8192];
+        try (ZipOutputStream zout = new ZipOutputStream(out)) {
             String root = p.rootName;
-            for (Map.Entry<String, byte[]> e : p.files.entrySet()) {
-                String rel = e.getKey();
+            ZipEntry entry;
+            while ((entry = zin.getNextEntry()) != null) {
+                if (entry.isDirectory()) {
+                    zin.closeEntry();
+                    continue;
+                }
+                String rel = stripFirst(entry.getName());
                 boolean include;
                 if (rel.equals("metadata.yaml")) {
                     include = true;
                 } else if (rel.startsWith("dashboards/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    include = raw != null && raw.uuid != null && selDash.contains(raw.uuid);
+                    include = raw != null && raw.uuid != null && plan.dashboards().contains(raw.uuid);
                 } else if (rel.startsWith("charts/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    include = raw != null && raw.uuid != null && selChart.contains(raw.uuid);
+                    include = raw != null && raw.uuid != null && plan.charts().contains(raw.uuid);
                 } else if (rel.startsWith("datasets/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    include = raw != null && raw.uuid != null && selDataset.contains(raw.uuid);
+                    include = raw != null && raw.uuid != null && plan.datasets().contains(raw.uuid);
                 } else if (rel.startsWith("databases/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    include = raw != null && raw.uuid != null && selDb.contains(raw.uuid)
-                            && !dropArchiveDb.contains(raw.uuid);
+                    include = raw != null && raw.uuid != null && plan.databases().contains(raw.uuid)
+                            && !plan.dropArchiveDb().contains(raw.uuid);
                 } else if (rel.startsWith("themes/")) {
-                    include = "assets".equals(ep);
+                    include = "assets".equals(plan.endpoint());
                 } else {
                     include = false;
                 }
                 if (!include) {
+                    zin.closeEntry();
                     continue;
                 }
-                byte[] content = e.getValue();
+                zout.putNextEntry(new ZipEntry(root + "/" + rel));
                 if (rel.equals("metadata.yaml")) {
-                    content = transformMetadata(new String(content, StandardCharsets.UTF_8), ep)
+                    byte[] content = readEntryBytes(zin, buf);
+                    byte[] transformed = transformMetadata(
+                            new String(content, StandardCharsets.UTF_8), plan.endpoint())
                             .getBytes(StandardCharsets.UTF_8);
+                    zout.write(transformed);
                 } else if (rel.startsWith("datasets/")) {
                     RawUuid raw = p.rawByFile.get(rel);
-                    DatasetTarget target = raw != null && raw.uuid != null ? remaps.get(raw.uuid) : null;
+                    DatasetTarget target = raw != null && raw.uuid != null
+                            ? plan.remaps().get(raw.uuid) : null;
                     if (target != null) {
-                        content = rewriteDatasetTarget(content, target);
+                        byte[] content = readEntryBytes(zin, buf);
+                        zout.write(rewriteDatasetTarget(content, target));
+                    } else {
+                        zin.transferTo(zout);
                     }
+                } else {
+                    zin.transferTo(zout);
                 }
-                zout.putNextEntry(new ZipEntry(root + "/" + rel));
-                zout.write(content);
                 zout.closeEntry();
+                zin.closeEntry();
             }
         }
-        return bos.toByteArray();
+    }
+
+    private static byte[] readEntryBytes(ZipInputStream zin, byte[] buf) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int r;
+        while ((r = zin.read(buf)) > 0) {
+            out.write(buf, 0, r);
+        }
+        return out.toByteArray();
     }
 
     private static String transformMetadata(String content, String endpoint) {
@@ -416,10 +442,18 @@ public class ArchiveService {
         return TYPE_LINE.matcher(content).replaceAll("");
     }
 
+    private static Yaml safeYaml() {
+        LoaderOptions options = new LoaderOptions();
+        options.setCodePointLimit(10_000_000);
+        options.setMaxAliasesForCollections(50);
+        options.setNestingDepthLimit(50);
+        return new Yaml(new SafeConstructor(options));
+    }
+
     @SuppressWarnings("unchecked")
     private static byte[] rewriteDatasetTarget(byte[] content, DatasetTarget target) throws IOException {
         try {
-            Yaml yaml = new Yaml();
+            Yaml yaml = safeYaml();
             Object loaded = yaml.load(new String(content, StandardCharsets.UTF_8));
             if (!(loaded instanceof Map<?, ?> raw)) {
                 return content;
@@ -445,7 +479,6 @@ public class ArchiveService {
         String rootName = "export";
         String metadataVersion;
         String metadataType;
-        final Map<String, byte[]> files = new LinkedHashMap<>();
         final Map<String, RawUuid> rawByFile = new LinkedHashMap<>();
         final List<DashboardRaw> dashboards = new ArrayList<>();
         final Map<String, ChartRaw> charts = new LinkedHashMap<>();
@@ -469,11 +502,21 @@ public class ArchiveService {
     private record DatabaseRaw(String uuid, String name) {
     }
 
-    private Parsed parse(byte[] zip) throws IOException {
+    private Parsed parse(byte[] zip, boolean keepRaw) throws IOException {
+        return parse(new ByteArrayInputStream(zip), keepRaw);
+    }
+
+    private Parsed parse(Path zip, boolean keepRaw) throws IOException {
+        try (InputStream in = Files.newInputStream(zip)) {
+            return parse(in, keepRaw);
+        }
+    }
+
+    private Parsed parse(InputStream source, boolean keepRaw) throws IOException {
         Parsed p = new Parsed();
         boolean rootSet = false;
         byte[] buf = new byte[8192];
-        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(zip))) {
+        try (ZipInputStream zin = new ZipInputStream(source)) {
             ZipEntry entry;
             while ((entry = zin.getNextEntry()) != null) {
                 String name = entry.getName();
@@ -482,19 +525,17 @@ public class ArchiveService {
                     rootSet = true;
                 }
                 if (!entry.isDirectory()) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    int r;
-                    while ((r = zin.read(buf)) > 0) {
-                        out.write(buf, 0, r);
-                    }
                     String rel = stripFirst(name);
-                    byte[] content = out.toByteArray();
-                    p.files.put(rel, content);
                     if (rel.endsWith(".yaml") || rel.endsWith(".yml")) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        int r;
+                        while ((r = zin.read(buf)) > 0) {
+                            out.write(buf, 0, r);
+                        }
                         try {
-                            Object loaded = new Yaml().load(new String(content, StandardCharsets.UTF_8));
+                            Object loaded = safeYaml().load(new String(out.toByteArray(), StandardCharsets.UTF_8));
                             if (loaded instanceof Map<?, ?> m) {
-                                registerYaml(p, rel, m);
+                                registerYaml(p, rel, m, keepRaw);
                             }
                         } catch (Exception ignored) {
                             // non-fatal: unknown YAML shape
@@ -508,7 +549,7 @@ public class ArchiveService {
     }
 
     @SuppressWarnings("unchecked")
-    private void registerYaml(Parsed p, String rel, Map<?, ?> rawMap) {
+    private void registerYaml(Parsed p, String rel, Map<?, ?> rawMap, boolean keepRaw) {
         Map<String, Object> m = (Map<String, Object>) rawMap;
         if (rel.equals("metadata.yaml")) {
             p.metadataVersion = str(m.get("version"));
@@ -532,7 +573,7 @@ public class ArchiveService {
             p.dashboards.add(new DashboardRaw(uuid, str(m.get("dashboard_title")),
                     str(m.get("slug")), chartUuids));
             p.rawByFile.put(rel, new RawUuid(uuid));
-            if (uuid != null) {
+            if (keepRaw && uuid != null) {
                 p.rawDashboards.put(uuid, m);
             }
         } else if (rel.startsWith("charts/")) {
@@ -540,7 +581,7 @@ public class ArchiveService {
             p.charts.put(uuid, new ChartRaw(uuid, str(m.get("slice_name")),
                     str(m.get("viz_type")), str(m.get("dataset_uuid"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
-            if (uuid != null) {
+            if (keepRaw && uuid != null) {
                 p.rawCharts.put(uuid, m);
             }
         } else if (rel.startsWith("datasets/")) {
@@ -548,14 +589,14 @@ public class ArchiveService {
             p.datasets.put(uuid, new DatasetRaw(uuid, str(m.get("table_name")),
                     str(m.get("schema")), str(m.get("catalog")), str(m.get("database_uuid"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
-            if (uuid != null) {
+            if (keepRaw && uuid != null) {
                 p.rawDatasets.put(uuid, m);
             }
         } else if (rel.startsWith("databases/")) {
             String uuid = str(m.get("uuid"));
             p.databases.put(uuid, new DatabaseRaw(uuid, str(m.get("database_name"))));
             p.rawByFile.put(rel, new RawUuid(uuid));
-            if (uuid != null) {
+            if (keepRaw && uuid != null) {
                 p.rawDatabases.put(uuid, m);
             }
         }
@@ -584,6 +625,28 @@ public class ArchiveService {
         Files.createDirectories(dir);
         Files.write(dir.resolve(sanitize(fileName)), zip);
         return dir;
+    }
+
+    public record JobArchive(Path dir, Path zipFile) {
+    }
+
+    /**
+     * Build the filtered archive straight from an uploaded ZIP into the job folder
+     * (streamed to disk, without keeping the filtered bytes in memory).
+     */
+    public JobArchive createJobArchiveFrom(String jobId, String fileName, Path sourceZip,
+                                           String endpoint, boolean removeDb,
+                                           boolean syncColumns, boolean syncMetrics,
+                                           ImportRequest.Selection selection,
+                                           Map<String, DatasetTarget> datasetTargets) throws IOException {
+        Path dir = uploadsDir.resolve(jobId);
+        Files.createDirectories(dir);
+        Path target = dir.resolve(sanitize(fileName));
+        try (OutputStream out = Files.newOutputStream(target)) {
+            writeFiltered(sourceZip, endpoint, removeDb, syncColumns, syncMetrics,
+                    selection, datasetTargets, out);
+        }
+        return new JobArchive(dir, target);
     }
 
     public Path getUploadsDir() {

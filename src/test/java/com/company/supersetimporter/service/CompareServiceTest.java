@@ -440,6 +440,77 @@ class CompareServiceTest {
     }
 
     @Test
+    void datasetChangedWhenBoundToDifferentDatabase() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("table_name", "t");
+        archive.put("database_uuid", "db-old");
+        JsonNode server = MAPPER.readTree("{\"table_name\":\"t\",\"database\":{\"uuid\":\"db-new\"}}");
+
+        assertTrue(CompareService.datasetChangedFields(archive, server).contains("database"));
+        archive.put("database_uuid", "db-new");
+        assertFalse(CompareService.datasetChangedFields(archive, server).contains("database"));
+    }
+
+    @Test
+    void dashboardPositionIgnoresServerIdsButDetectsNonChartChanges() throws Exception {
+        Map<String, Object> posA = new LinkedHashMap<>();
+        posA.put("ROOT_ID", Map.of("id", "ROOT_ID", "type", "ROOT", "children", List.of("TABS-A")));
+        posA.put("TABS-A", Map.of("id", "TABS-A", "type", "TABS", "children", List.of("TAB-A")));
+        posA.put("TAB-A", Map.of("id", "TAB-A", "type", "TAB", "children", List.of("ROW-A"),
+                "meta", Map.of("text", "Tab One")));
+        posA.put("ROW-A", Map.of("id", "ROW-A", "type", "ROW", "children", List.of("CHART-A"),
+                "meta", Map.of("background", "BORDER")));
+        posA.put("CHART-A", Map.of("id", "CHART-A", "type", "CHART",
+                "parents", List.of("ROOT_ID", "TABS-A", "TAB-A", "ROW-A"),
+                "meta", Map.of("width", 12, "height", 50, "chartId", 1, "uuid", "c1")));
+
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("dashboard_title", "D");
+        archive.put("slug", null);
+        archive.put("published", false);
+        archive.put("css", "");
+        archive.put("metadata", Map.of());
+        archive.put("position", posA);
+
+        String posServer = "{\"ROOT_ID\":{\"id\":\"ROOT_ID\",\"type\":\"ROOT\",\"children\":[\"TABS-B\"]},"
+                + "\"TABS-B\":{\"id\":\"TABS-B\",\"type\":\"TABS\",\"children\":[\"TAB-B\"]},"
+                + "\"TAB-B\":{\"id\":\"TAB-B\",\"type\":\"TAB\",\"children\":[\"ROW-B\"],"
+                + "\"meta\":{\"text\":\"Tab One\"}},"
+                + "\"ROW-B\":{\"id\":\"ROW-B\",\"type\":\"ROW\",\"children\":[\"CHART-B\"],"
+                + "\"meta\":{\"background\":\"BORDER\"}},"
+                + "\"CHART-B\":{\"id\":\"CHART-B\",\"type\":\"CHART\","
+                + "\"parents\":[\"ROOT_ID\",\"TABS-B\",\"TAB-B\",\"ROW-B\"],"
+                + "\"meta\":{\"width\":12,\"height\":50,\"chartId\":2,\"uuid\":\"c1\"}}}";
+        JsonNode server = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
+                + "\"css\":\"\",\"json_metadata\":\"{}\",\"position_json\":"
+                + MAPPER.writeValueAsString(posServer) + "}");
+        assertFalse(CompareService.dashboardChanged(archive, server));
+
+        String posChanged = posServer.replace("\"Tab One\"", "\"Tab Two\"");
+        JsonNode changed = MAPPER.readTree("{\"dashboard_title\":\"D\",\"slug\":null,\"published\":false,"
+                + "\"css\":\"\",\"json_metadata\":\"{}\",\"position_json\":"
+                + MAPPER.writeValueAsString(posChanged) + "}");
+        assertTrue(CompareService.dashboardChangedFields(archive, changed).contains("position"));
+    }
+
+    @Test
+    void chartParamsAsStringAreParsedAndNormalized() throws Exception {
+        Map<String, Object> archive = new LinkedHashMap<>();
+        archive.put("slice_name", "C");
+        archive.put("viz_type", "table");
+        archive.put("description", null);
+        archive.put("params", "{\"slice_id\":10,\"datasource\":\"10__table\",\"row_limit\":1000}");
+
+        JsonNode server = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\",\"description\":null,"
+                + "\"params\":\"{\\\"slice_id\\\":99,\\\"datasource\\\":\\\"99__table\\\",\\\"row_limit\\\":1000}\"}");
+        assertFalse(CompareService.chartChanged(archive, server));
+
+        JsonNode changed = MAPPER.readTree("{\"slice_name\":\"C\",\"viz_type\":\"table\",\"description\":null,"
+                + "\"params\":\"{\\\"slice_id\\\":99,\\\"datasource\\\":\\\"99__table\\\",\\\"row_limit\\\":500}\"}");
+        assertTrue(CompareService.chartChanged(archive, changed));
+    }
+
+    @Test
     void canonicalIsKeyOrderIndependent() {
         Map<String, Object> m1 = new LinkedHashMap<>();
         m1.put("b", List.of(1, 2));

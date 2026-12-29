@@ -20,12 +20,23 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 @RestController
 public class ImporterController {
@@ -37,6 +48,8 @@ public class ImporterController {
     private final ArchiveService archiveService;
     private final CompareService compareService;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final ConcurrentHashMap<String, CompletableFuture<List<Map<String, Object>>>> inflightCompares =
+            new ConcurrentHashMap<>();
 
     @Value("${app.version:dev}")
     private String version;
@@ -93,15 +106,63 @@ public class ImporterController {
         if (username.isBlank()) {
             throw new IllegalArgumentException("username is required");
         }
-        String password = resolvePassword(req.password, req.profile);
+        String password = resolvePassword(req.password, req.profile, baseUrl, username);
         if (req.archives == null || req.archives.isEmpty()) {
             throw new IllegalArgumentException("no archives selected");
         }
-        List<Map<String, Object>> results = compareService.compare(baseUrl, username, password, req.archives);
-        return Map.of("results", results);
+        for (ImportRequest.ArchiveSpec spec : req.archives) {
+            if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                throw new IllegalArgumentException("uploadId is required for every archive");
+            }
+            String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+            if (!ENDPOINTS.contains(endpoint)) {
+                throw new IllegalArgumentException("unknown endpoint: " + endpoint);
+            }
+        }
+        String key = compareKey(baseUrl, username, password, req.archives);
+        CompletableFuture<List<Map<String, Object>>> mine = new CompletableFuture<>();
+        CompletableFuture<List<Map<String, Object>>> existing = inflightCompares.putIfAbsent(key, mine);
+        if (existing != null) {
+            try {
+                return Map.of("results", existing.join());
+            } catch (CompletionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException re) {
+                    throw re;
+                }
+                throw new IllegalArgumentException("compare failed: "
+                        + (cause == null ? e.getMessage() : cause.getMessage()));
+            }
+        }
+        try {
+            List<Map<String, Object>> results = compareService.compare(baseUrl, username, password, req.archives);
+            mine.complete(results);
+            return Map.of("results", results);
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inflightCompares.remove(key, mine);
+        }
     }
 
-    private String resolvePassword(String password, String profile) {
+    private String compareKey(String baseUrl, String username, String password,
+                              List<ImportRequest.ArchiveSpec> archives) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("baseUrl", baseUrl);
+            payload.put("username", username);
+            payload.put("password", password);
+            payload.put("archives", archives);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                    mapper.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot build compare key", e);
+        }
+    }
+
+    private String resolvePassword(String password, String profile, String baseUrl, String username) {
         if (password != null && !password.isEmpty()) {
             return password;
         }
@@ -116,7 +177,28 @@ public class ImporterController {
         if (effective == null || effective.isEmpty()) {
             throw new IllegalArgumentException("profile has no password: " + profile);
         }
+        // A stored password may only be sent to the server/user it was saved for;
+        // otherwise a request could exfiltrate it to an arbitrary baseUrl.
+        if (!normalizeBaseUrl(saved.getBaseUrl()).equals(normalizeBaseUrl(baseUrl))) {
+            throw new IllegalArgumentException("profile '" + profile + "' belongs to "
+                    + saved.getBaseUrl() + "; enter the password explicitly to use another base URL");
+        }
+        if (saved.getUsername() == null || !saved.getUsername().equals(username)) {
+            throw new IllegalArgumentException("profile '" + profile + "' belongs to user "
+                    + saved.getUsername() + "; enter the password explicitly to use another username");
+        }
         return effective;
+    }
+
+    private static String normalizeBaseUrl(String url) {
+        String b = url == null ? "" : url.trim();
+        while (b.endsWith("/")) {
+            b = b.substring(0, b.length() - 1);
+        }
+        if (!b.startsWith("http://") && !b.startsWith("https://")) {
+            b = "http://" + b;
+        }
+        return b;
     }
 
     // ---- import queue ----
@@ -135,7 +217,7 @@ public class ImporterController {
             throw new IllegalArgumentException("username is required");
         }
 
-        String effectivePassword = resolvePassword(req.password, req.profile);
+        String effectivePassword = resolvePassword(req.password, req.profile, baseUrl, username);
 
         if (req.archives == null || req.archives.isEmpty()) {
             throw new IllegalArgumentException("no archives selected");
@@ -148,40 +230,79 @@ public class ImporterController {
         Map<String, Map<String, ArchiveService.DatasetTarget>> remaps =
                 compareService.resolveDatasetRemaps(baseUrl, username, effectivePassword, req.archives);
 
+        // Prepare (validate + build + write) every archive first. If any archive
+        // fails validation, nothing has been submitted to the queue yet and all
+        // created job directories can be rolled back.
+        List<PreparedJob> prepared = new ArrayList<>();
+        List<Path> createdDirs = new ArrayList<>();
         List<String> jobIds = new ArrayList<>();
-        for (ImportRequest.ArchiveSpec spec : req.archives) {
-            if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
-                throw new IllegalArgumentException("uploadId is required for every archive");
-            }
-            String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
-            if (!ENDPOINTS.contains(endpoint)) {
-                throw new IllegalArgumentException("unknown endpoint: " + endpoint);
-            }
-            Map<String, ArchiveService.DatasetTarget> targetMap =
-                    remaps.getOrDefault(spec.uploadId, Map.of());
-            boolean remapApplied = "assets".equals(endpoint) && !targetMap.isEmpty();
-            // Re-attaching datasets to an existing target DB requires sparse import
-            // (the archive's own database config must not be imported).
-            boolean removeDb = "assets".equals(endpoint) && (spec.removeDb || remapApplied);
-            boolean syncColumns = "dataset".equals(endpoint) && spec.syncColumns;
-            boolean syncMetrics = "dataset".equals(endpoint) && spec.syncMetrics;
+        try {
+            for (ImportRequest.ArchiveSpec spec : req.archives) {
+                if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                    throw new IllegalArgumentException("uploadId is required for every archive");
+                }
+                String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+                if (!ENDPOINTS.contains(endpoint)) {
+                    throw new IllegalArgumentException("unknown endpoint: " + endpoint);
+                }
+                Map<String, ArchiveService.DatasetTarget> targetMap =
+                        remaps.getOrDefault(spec.uploadId, Map.of());
+                boolean remapApplied = "assets".equals(endpoint) && !targetMap.isEmpty();
+                // Re-attaching datasets to an existing target DB requires sparse import
+                // (the archive's own database config must not be imported).
+                boolean removeDb = "assets".equals(endpoint) && (spec.removeDb || remapApplied);
+                boolean syncColumns = "dataset".equals(endpoint) && spec.syncColumns;
+                boolean syncMetrics = "dataset".equals(endpoint) && spec.syncMetrics;
 
-            ArchiveService.Uploaded upload = archiveService.loadUpload(spec.uploadId);
-            byte[] filtered = archiveService.buildFiltered(
-                    upload.bytes(), endpoint, removeDb, syncColumns, syncMetrics, spec.selection, targetMap);
+                Path sourceZip = archiveService.uploadZipPath(spec.uploadId);
+                String fileName = sourceZip.getFileName().toString();
 
-            String jobId = UUID.randomUUID().toString();
-            Path jobDir = archiveService.createJobArchive(jobId, upload.fileName(), filtered);
-            String targetName = archiveService.targetName(filtered);
-            queue.submit(jobId, jobDir.toString(), upload.fileName(), targetName,
-                    baseUrl, username, effectivePassword,
-                    endpoint, removeDb, syncColumns, syncMetrics,
-                    mapper.writeValueAsString(spec.selection));
-            jobIds.add(jobId);
+                String jobId = UUID.randomUUID().toString();
+                ArchiveService.JobArchive jobArchive = archiveService.createJobArchiveFrom(
+                        jobId, fileName, sourceZip, endpoint, removeDb, syncColumns, syncMetrics,
+                        spec.selection, targetMap);
+                createdDirs.add(jobArchive.dir());
+                String targetName = archiveService.targetName(jobArchive.zipFile());
+                prepared.add(new PreparedJob(jobId, jobArchive.dir(), fileName, targetName,
+                        endpoint, removeDb, syncColumns, syncMetrics,
+                        mapper.writeValueAsString(spec.selection)));
+            }
+
+            for (PreparedJob p : prepared) {
+                queue.submit(p.jobId(), p.jobDir().toString(), p.fileName(), p.targetName(),
+                        baseUrl, username, effectivePassword, p.endpoint(),
+                        p.removeDb(), p.syncColumns(), p.syncMetrics(), p.selectionJson());
+                jobIds.add(p.jobId());
+            }
+        } catch (Exception e) {
+            for (Path dir : createdDirs) {
+                deleteJobDir(dir);
+            }
+            throw e;
         }
 
         Map<String, Object> body = Map.of("jobIds", jobIds, "jobId", jobIds.get(0));
         return ResponseEntity.accepted().body(body);
+    }
+
+    private record PreparedJob(String jobId, Path jobDir, String fileName, String targetName,
+                               String endpoint, boolean removeDb, boolean syncColumns,
+                               boolean syncMetrics, String selectionJson) {
+    }
+
+    private void deleteJobDir(Path dir) {
+        if (dir == null || !Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> s = Files.walk(dir)) {
+            s.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
+        }
     }
 
     @GetMapping("/api/jobs")

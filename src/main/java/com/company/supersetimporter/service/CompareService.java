@@ -5,11 +5,12 @@ import com.company.supersetimporter.model.ImportRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,43 +31,59 @@ public class CompareService {
     private final ArchiveService archiveService;
     private final java.time.Duration connectTimeout;
     private final java.time.Duration requestTimeout;
+    private final java.util.concurrent.Semaphore compareSlots;
 
     public CompareService(ArchiveService archiveService,
-                          @Value("${importer.http-connect-timeout-seconds:20}") int connectTimeoutSeconds,
-                          @Value("${importer.http-timeout-seconds:300}") int requestTimeoutSeconds) {
+                          @Value("${importer.compare-connect-timeout-seconds:10}") int connectTimeoutSeconds,
+                          @Value("${importer.compare-timeout-seconds:60}") int requestTimeoutSeconds,
+                          @Value("${importer.compare-max-concurrent:4}") int maxConcurrent) {
         this.archiveService = archiveService;
         this.connectTimeout = java.time.Duration.ofSeconds(Math.max(1, connectTimeoutSeconds));
         this.requestTimeout = java.time.Duration.ofSeconds(Math.max(1, requestTimeoutSeconds));
+        this.compareSlots = new java.util.concurrent.Semaphore(Math.max(1, maxConcurrent));
     }
 
     private SupersetClient newClient() {
         return new SupersetClient(connectTimeout, requestTimeout);
     }
 
+    private void acquireCompareSlot() {
+        if (!compareSlots.tryAcquire()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "too many parallel compare requests, try again later");
+        }
+    }
+
     public List<Map<String, Object>> compare(String baseUrl, String username, String password,
                                              List<ImportRequest.ArchiveSpec> specs) {
+        acquireCompareSlot();
         try {
-            SupersetClient client = newClient();
-            String token = client.login(baseUrl, username, password);
-            List<Map<String, Object>> results = new ArrayList<>();
+            try {
+                SupersetClient client = newClient();
+                String token = client.login(baseUrl, username, password);
+                List<Map<String, Object>> results = new ArrayList<>();
 
-            for (ImportRequest.ArchiveSpec spec : specs) {
-                if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
-                    throw new IllegalArgumentException("uploadId is required for every archive");
+                for (ImportRequest.ArchiveSpec spec : specs) {
+                    if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                        throw new IllegalArgumentException("uploadId is required for every archive");
+                    }
+                    String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+                    boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
+                    ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
+                    SelectionResolver.Sets sets = SelectionResolver.resolve(
+                            data.preview(), endpoint, removeDb, spec.selection);
+                    results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets,
+                            spec.remapDb && "assets".equals(endpoint)));
                 }
-                String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
-                boolean removeDb = "assets".equals(endpoint) && spec.removeDb;
-                ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
-                Sets sets = resolve(data.preview(), endpoint, removeDb, spec.selection);
-                results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets,
-                        spec.remapDb && "assets".equals(endpoint)));
+                return results;
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("compare failed: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             }
-            return results;
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("compare failed: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        } finally {
+            compareSlots.release();
         }
     }
 
@@ -85,8 +102,10 @@ public class CompareService {
         if (specs == null || specs.isEmpty()) {
             return result;
         }
+        acquireCompareSlot();
         try {
-            SupersetClient client = newClient();
+            try {
+                SupersetClient client = newClient();
             String token = client.login(baseUrl, username, password);
             Map<String, ArchiveService.DatasetTarget> cache = new LinkedHashMap<>();
             Set<String> missing = new HashSet<>();
@@ -100,9 +119,10 @@ public class CompareService {
                 }
                 boolean removeDb = spec.removeDb;
                 ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
-                Sets sets = resolve(data.preview(), endpoint, removeDb, spec.selection);
+                SelectionResolver.Sets sets = SelectionResolver.resolve(
+                        data.preview(), endpoint, removeDb, spec.selection);
                 Map<String, ArchiveService.DatasetTarget> remap = new LinkedHashMap<>();
-                for (String uuid : sets.datasets) {
+                for (String uuid : sets.datasets()) {
                     Map<String, Object> archive = data.datasets().get(uuid);
                     String archiveDb = archive != null && archive.get("database_uuid") != null
                             ? String.valueOf(archive.get("database_uuid")) : "";
@@ -151,13 +171,16 @@ public class CompareService {
                 }
                 result.put(spec.uploadId, remap);
             }
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("dataset remap failed: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("dataset remap failed: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            }
+            return result;
+        } finally {
+            compareSlots.release();
         }
-        return result;
     }
 
     private static String resolveDatasetDatabaseUuid(SupersetClient client, String baseUrl, String token,
@@ -212,7 +235,16 @@ public class CompareService {
      */
     public List<Map<String, Object>> compareZip(SupersetClient client, String baseUrl, String token,
                                                 byte[] zip, String endpoint) {
-        ArchiveService.ArchiveData data = archiveService.analyzeBytes(zip);
+        return compareZip(client, baseUrl, token, archiveService.analyzeBytes(zip), endpoint);
+    }
+
+    public List<Map<String, Object>> compareZip(SupersetClient client, String baseUrl, String token,
+                                                java.nio.file.Path zip, String endpoint) {
+        return compareZip(client, baseUrl, token, archiveService.analyze(zip), endpoint);
+    }
+
+    private List<Map<String, Object>> compareZip(SupersetClient client, String baseUrl, String token,
+                                                 ArchiveService.ArchiveData data, String endpoint) {
         ArchivePreview p = data.preview();
         String ep = endpoint == null ? "assets" : endpoint;
         Set<String> dash = new HashSet<>();
@@ -231,12 +263,13 @@ public class CompareService {
                 p.databases().forEach(d -> dbs.add(d.uuid()));
             }
         }
-        return compareSets(client, baseUrl, token, "", data, new Sets(dash, charts, datasets, dbs), false);
+        return compareSets(client, baseUrl, token, "", data,
+                new SelectionResolver.Sets(dash, charts, datasets, dbs), false);
     }
 
     private List<Map<String, Object>> compareSets(SupersetClient client, String baseUrl, String token,
                                                   String uploadId, ArchiveService.ArchiveData data,
-                                                  Sets sets, boolean remapDb) {
+                                                  SelectionResolver.Sets sets, boolean remapDb) {
         try {
             ArchivePreview p = data.preview();
             List<Map<String, Object>> results = new ArrayList<>();
@@ -251,7 +284,7 @@ public class CompareService {
             p.dashboards().forEach(d -> dashNames.put(d.uuid(), d.title()));
 
             // dashboards
-            for (String uuid : sets.dashboards) {
+            for (String uuid : sets.dashboards()) {
                 Map<String, Object> archive = data.dashboards().get(uuid);
                 Long id = client.findIdByUuid(baseUrl, token, "dashboard", uuid);
                 String status;
@@ -273,7 +306,7 @@ public class CompareService {
             }
 
             // charts
-            for (String uuid : sets.charts) {
+            for (String uuid : sets.charts()) {
                 Map<String, Object> archive = data.charts().get(uuid);
                 JsonNode srv = client.getByUuid(baseUrl, token, "chart", uuid);
                 String status;
@@ -288,7 +321,7 @@ public class CompareService {
             }
 
             // datasets
-            for (String uuid : sets.datasets) {
+            for (String uuid : sets.datasets()) {
                 Map<String, Object> archive = data.datasets().get(uuid);
                 Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
                 String status;
@@ -307,7 +340,8 @@ public class CompareService {
                             effective = remapArchiveDataset(archive, srv, serverDb);
                         }
                         details = datasetChangedFields(effective, srv);
-                        if (!remapDb && datasetInDifferentDatabase(archive, serverDb)) {
+                        if (!remapDb && datasetInDifferentDatabase(archive, serverDb)
+                                && !details.contains("database")) {
                             details.add("database");
                         }
                         status = details.isEmpty() ? "SAME" : "CHANGED";
@@ -317,7 +351,7 @@ public class CompareService {
             }
 
             // databases
-            for (String uuid : sets.databases) {
+            for (String uuid : sets.databases()) {
                 Map<String, Object> archive = data.databases().get(uuid);
                 Long id = client.findIdByUuid(baseUrl, token, "database", uuid);
                 String status;
@@ -362,8 +396,10 @@ public class CompareService {
         if (relevant.isEmpty()) {
             return;
         }
+        acquireCompareSlot();
         try {
-            SupersetClient client = newClient();
+            try {
+                SupersetClient client = newClient();
             String token = client.login(baseUrl, username, password);
             for (ImportRequest.ArchiveSpec spec : relevant) {
                 ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
@@ -428,11 +464,14 @@ public class CompareService {
                     }
                 }
             }
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("validation failed: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("validation failed: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            }
+        } finally {
+            compareSlots.release();
         }
     }
 
@@ -488,95 +527,6 @@ public class CompareService {
         m.put("status", status);
         m.put("details", details == null ? List.of() : details);
         return m;
-    }
-
-    // ---------------------------------------------------------------------
-    // Selection closure (same rules as ArchiveService.buildFiltered)
-    // ---------------------------------------------------------------------
-
-    private record Sets(Set<String> dashboards, Set<String> charts, Set<String> datasets, Set<String> databases) {
-    }
-
-    private Sets resolve(ArchivePreview p, String endpoint, boolean removeDb,
-                         ImportRequest.Selection selection) {
-        Set<String> selDash = new HashSet<>();
-        Set<String> selChart = new HashSet<>();
-        Set<String> selDataset = new HashSet<>();
-        Set<String> selDb = new HashSet<>();
-        if (selection != null) {
-            if (selection.dashboards != null) selDash.addAll(selection.dashboards);
-            if (selection.charts != null) selChart.addAll(selection.charts);
-            if (selection.datasets != null) selDataset.addAll(selection.datasets);
-            if (selection.databases != null) selDb.addAll(selection.databases);
-        }
-        boolean skipDb = "assets".equals(endpoint) && removeDb;
-        if (skipDb) {
-            selDb.clear();
-        }
-        switch (endpoint) {
-            case "dashboard", "dashboard_only" -> {
-                selChart.clear();
-                selDataset.clear();
-                selDb.clear();
-            }
-            case "chart" -> {
-                selDash.clear();
-                selDataset.clear();
-                selDb.clear();
-            }
-            case "dataset" -> {
-                selDash.clear();
-                selChart.clear();
-                selDb.clear();
-            }
-            case "database" -> {
-                selDash.clear();
-                selChart.clear();
-                selDataset.clear();
-            }
-            default -> {
-            }
-        }
-
-        Set<String> chartUuids = new HashSet<>();
-        p.charts().forEach(c -> chartUuids.add(c.uuid()));
-        Set<String> datasetUuids = new HashSet<>();
-        p.datasets().forEach(d -> datasetUuids.add(d.uuid()));
-        Set<String> dbUuids = new HashSet<>();
-        p.databases().forEach(d -> dbUuids.add(d.uuid()));
-        Map<String, String> chartDataset = new LinkedHashMap<>();
-        p.charts().forEach(c -> chartDataset.put(c.uuid(), c.datasetUuid()));
-        Map<String, String> datasetDb = new LinkedHashMap<>();
-        p.datasets().forEach(d -> datasetDb.put(d.uuid(), d.databaseUuid()));
-
-        boolean changed = !"dashboard_only".equals(endpoint);
-        while (changed) {
-            changed = false;
-            for (ArchivePreview.DashboardInfo d : p.dashboards()) {
-                if (selDash.contains(d.uuid())) {
-                    for (String cu : d.chartUuids()) {
-                        if (chartUuids.contains(cu) && selChart.add(cu)) {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            for (String cu : new ArrayList<>(selChart)) {
-                String ds = chartDataset.get(cu);
-                if (ds != null && datasetUuids.contains(ds) && selDataset.add(ds)) {
-                    changed = true;
-                }
-            }
-            if (!skipDb) {
-                for (String dsu : new ArrayList<>(selDataset)) {
-                    String db = datasetDb.get(dsu);
-                    if (db != null && dbUuids.contains(db) && selDb.add(db)) {
-                        changed = true;
-                    }
-                }
-            }
-        }
-        return new Sets(selDash, selChart, selDataset, selDb);
     }
 
     // ---------------------------------------------------------------------
@@ -655,7 +605,7 @@ public class CompareService {
         if (!normStr(a.get("description")).equals(normStr(text(s, "description")))) {
             changed.add("description");
         }
-        Object aParams = stripParams(a.get("params"));
+        Object aParams = stripParams(parseIfString(a.get("params")));
         Object sParams = stripParams(parseJsonOrRaw(text(s, "params")));
         if (!canonical(aParams).equals(canonical(sParams))) {
             changed.add("params");
@@ -689,6 +639,17 @@ public class CompareService {
         for (String f : List.of("table_name", "schema", "catalog", "sql", "main_dttm_col", "description")) {
             if (!normStr(a.get(f)).equals(normStr(text(s, f)))) {
                 changed.add(f);
+            }
+        }
+        Object aDb = a.get("database_uuid");
+        String sDb = text(s.path("database"), "uuid");
+        if (sDb == null || sDb.isBlank()) {
+            sDb = text(s, "database_uuid");
+        }
+        if (aDb != null && sDb != null && !sDb.isBlank()) {
+            String archiveDb = String.valueOf(aDb).trim();
+            if (!archiveDb.isEmpty() && !archiveDb.equalsIgnoreCase(sDb.trim())) {
+                changed.add("database");
             }
         }
         if (normBool(a.get("filter_select_enabled")) != normBool(text(s, "filter_select_enabled"))) {
@@ -817,6 +778,10 @@ public class CompareService {
         } catch (Exception e) {
             return s;
         }
+    }
+
+    private static Object parseIfString(Object value) {
+        return value instanceof String s ? parseJsonOrRaw(s) : value;
     }
 
     private static Object stripParams(Object params) {
@@ -1177,24 +1142,52 @@ public class CompareService {
         if (!(position instanceof Map<?, ?> pm)) {
             return canonical(position);
         }
-        Map<String, String> out = new TreeMap<>();
-        for (Map.Entry<?, ?> e : pm.entrySet()) {
-            if (!(e.getValue() instanceof Map<?, ?> node)) {
-                continue;
-            }
-            if (!"CHART".equals(node.get("type"))) {
-                continue;
-            }
-            Map<?, ?> meta = node.get("meta") instanceof Map<?, ?> mm ? mm : Map.of();
-            Object width = meta.get("width");
-            Object height = meta.get("height");
-            Object parents = node.get("parents");
-            String key = meta.get("uuid") != null && !String.valueOf(meta.get("uuid")).isBlank()
-                    ? String.valueOf(meta.get("uuid"))
-                    : String.valueOf(e.getKey());
-            out.put(key, canonical(Arrays.asList(width, height, parents)));
+        Set<String> visited = new HashSet<>();
+        List<Object> roots = new ArrayList<>();
+        if (pm.get("ROOT_ID") instanceof Map<?, ?>) {
+            roots.add(normalizePositionNode("ROOT_ID", pm, visited));
         }
-        return out.toString();
+        for (Map.Entry<?, ?> e : pm.entrySet()) {
+            String id = String.valueOf(e.getKey());
+            if (visited.contains(id) || !(e.getValue() instanceof Map<?, ?>)) {
+                continue;
+            }
+            roots.add(normalizePositionNode(id, pm, visited));
+        }
+        return canonical(roots);
+    }
+
+    private static Object normalizePositionNode(String id, Map<?, ?> pm, Set<String> visited) {
+        if (!(pm.get(id) instanceof Map<?, ?> node)) {
+            return Map.of("missing", true);
+        }
+        if (!visited.add(id)) {
+            return Map.of("cycle", true);
+        }
+        String type = String.valueOf(node.get("type"));
+        Map<?, ?> meta = node.get("meta") instanceof Map<?, ?> mm ? mm : Map.of();
+        if ("CHART".equals(type)) {
+            Map<String, Object> chart = new LinkedHashMap<>();
+            chart.put("type", "CHART");
+            chart.put("uuid", meta.get("uuid"));
+            chart.put("width", meta.get("width"));
+            chart.put("height", meta.get("height"));
+            return chart;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("type", type);
+        out.put("meta", meta);
+        if (node.get("children") instanceof List<?> children) {
+            List<Object> normChildren = new ArrayList<>();
+            for (Object child : children) {
+                String childId = String.valueOf(child);
+                if (pm.get(childId) instanceof Map<?, ?>) {
+                    normChildren.add(normalizePositionNode(childId, pm, visited));
+                }
+            }
+            out.put("children", normChildren);
+        }
+        return out;
     }
 
     /** Deterministic JSON-like canonical representation (sorted keys). */

@@ -28,9 +28,11 @@ public class SupersetClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(300);
+    private static final int ERROR_BODY_PREVIEW = 1000;
 
     private final HttpClient http;
     private final Duration requestTimeout;
+    private final Map<String, java.util.Optional<Long>> idCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public SupersetClient() {
         this(DEFAULT_CONNECT_TIMEOUT, DEFAULT_REQUEST_TIMEOUT);
@@ -78,12 +80,12 @@ public class SupersetClient {
                         .build());
 
         if (resp.statusCode() != 200) {
-            throw new RuntimeException("login failed (" + resp.statusCode() + "): " + resp.body());
+            throw new RuntimeException("login failed (" + resp.statusCode() + "): " + preview(resp.body()));
         }
         JsonNode root = MAPPER.readTree(resp.body());
         String token = root.path("access_token").asText(null);
         if (token == null) {
-            throw new RuntimeException("login: no access_token in response: " + resp.body());
+            throw new RuntimeException("login: no access_token in response: " + preview(resp.body()));
         }
         return token;
     }
@@ -98,19 +100,21 @@ public class SupersetClient {
                         .build());
 
         if (resp.statusCode() != 200) {
-            throw new RuntimeException("csrf failed (" + resp.statusCode() + "): " + resp.body());
+            throw new RuntimeException("csrf failed (" + resp.statusCode() + "): " + preview(resp.body()));
         }
         JsonNode root = MAPPER.readTree(resp.body());
         String csrf = root.path("result").asText(null);
         if (csrf == null) {
-            throw new RuntimeException("csrf: no result in response: " + resp.body());
+            throw new RuntimeException("csrf: no result in response: " + preview(resp.body()));
         }
         return csrf;
     }
 
-    public void importArchive(String baseUrl, String token, String csrf, byte[] zip,
-                              String endpoint, boolean sparse, boolean syncColumns,
-                              boolean syncMetrics) throws Exception {
+    private record ImportTarget(String path, String fileField, Map<String, String> fields) {
+    }
+
+    private static ImportTarget importTarget(String endpoint, boolean sparse,
+                                             boolean syncColumns, boolean syncMetrics) {
         String ep = endpoint == null ? "assets" : endpoint;
         String path;
         String fileField;
@@ -157,48 +161,75 @@ public class SupersetClient {
                 }
             }
         }
+        return new ImportTarget(path, fileField, fields);
+    }
 
+    public void importArchive(String baseUrl, String token, String csrf, byte[] zip,
+                              String endpoint, boolean sparse, boolean syncColumns,
+                              boolean syncMetrics) throws Exception {
+        ImportTarget target = importTarget(endpoint, sparse, syncColumns, syncMetrics);
         String boundary = "----SupersetImporter" + UUID.randomUUID();
-        byte[] body = buildMultipart(boundary, fileField, zip, fields);
+        byte[] body = buildMultipart(boundary, target.fileField(), zip, target.fields());
+        sendImport(baseUrl, token, csrf, target, boundary,
+                HttpRequest.BodyPublishers.ofByteArray(body));
+    }
 
+    /** Stream the archive from disk instead of copying it into a multipart byte[]. */
+    public void importArchive(String baseUrl, String token, String csrf, java.nio.file.Path zip,
+                              String endpoint, boolean sparse, boolean syncColumns,
+                              boolean syncMetrics) throws Exception {
+        ImportTarget target = importTarget(endpoint, sparse, syncColumns, syncMetrics);
+        String boundary = "----SupersetImporter" + UUID.randomUUID();
+        byte[] head = multipartHead(boundary, target.fileField());
+        byte[] tail = multipartTail(boundary, target.fields());
+        HttpRequest.BodyPublisher body = HttpRequest.BodyPublishers.concat(
+                HttpRequest.BodyPublishers.ofByteArray(head),
+                HttpRequest.BodyPublishers.ofFile(zip),
+                HttpRequest.BodyPublishers.ofByteArray(tail));
+        sendImport(baseUrl, token, csrf, target, boundary, body);
+    }
+
+    private void sendImport(String baseUrl, String token, String csrf, ImportTarget target,
+                            String boundary, HttpRequest.BodyPublisher body) throws Exception {
         HttpResponse<String> resp = send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(base(baseUrl) + path))
+                        .uri(URI.create(base(baseUrl) + target.path()))
                         .timeout(requestTimeout)
                         .header("Authorization", "Bearer " + token)
                         .header("X-CSRFToken", csrf)
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                        .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                        .POST(body)
                         .build());
 
         if (resp.statusCode() != 200) {
-            throw new RuntimeException("import failed (" + resp.statusCode() + "): " + resp.body());
+            throw new RuntimeException("import failed (" + resp.statusCode() + "): " + preview(resp.body()));
         }
         JsonNode root = MAPPER.readTree(resp.body());
         if (root.has("errors")) {
-            throw new RuntimeException("import failed: " + resp.body());
+            throw new RuntimeException("import failed: " + preview(resp.body()));
         }
         String message = root.path("message").asText("");
         if (!"OK".equals(message)) {
-            throw new RuntimeException("import failed: " + resp.body());
+            throw new RuntimeException("import failed: " + preview(resp.body()));
         }
     }
 
-    private byte[] buildMultipart(String boundary, String fileField, byte[] zip,
-                                  Map<String, String> fields) throws IOException {
+    private static byte[] multipartHead(String boundary, String fileField) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write("--".getBytes(StandardCharsets.UTF_8));
+        out.write(boundary.getBytes(StandardCharsets.UTF_8));
+        out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+        out.write(("Content-Disposition: form-data; name=\"" + fileField
+                + "\"; filename=\"export.zip\"\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write("Content-Type: application/zip\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+        return out.toByteArray();
+    }
+
+    private static byte[] multipartTail(String boundary, Map<String, String> fields) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] crlf = "\r\n".getBytes(StandardCharsets.UTF_8);
         byte[] dash = "--".getBytes(StandardCharsets.UTF_8);
-
-        out.write(dash);
-        out.write(boundary.getBytes(StandardCharsets.UTF_8));
         out.write(crlf);
-        out.write(("Content-Disposition: form-data; name=\"" + fileField + "\"; filename=\"export.zip\"\r\n")
-                .getBytes(StandardCharsets.UTF_8));
-        out.write("Content-Type: application/zip\r\n\r\n".getBytes(StandardCharsets.UTF_8));
-        out.write(zip);
-        out.write(crlf);
-
         for (Map.Entry<String, String> f : fields.entrySet()) {
             out.write(dash);
             out.write(boundary.getBytes(StandardCharsets.UTF_8));
@@ -208,12 +239,19 @@ public class SupersetClient {
             out.write(f.getValue().getBytes(StandardCharsets.UTF_8));
             out.write(crlf);
         }
-
         out.write(dash);
         out.write(boundary.getBytes(StandardCharsets.UTF_8));
         out.write(dash);
         out.write(crlf);
+        return out.toByteArray();
+    }
 
+    private byte[] buildMultipart(String boundary, String fileField, byte[] zip,
+                                  Map<String, String> fields) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(multipartHead(boundary, fileField));
+        out.write(zip);
+        out.write(multipartTail(boundary, fields));
         return out.toByteArray();
     }
 
@@ -235,9 +273,20 @@ public class SupersetClient {
         }
         if (resp.statusCode() != 200) {
             throw new RuntimeException("GET " + pathAndQuery + " failed ("
-                    + resp.statusCode() + "): " + resp.body());
+                    + resp.statusCode() + "): " + preview(resp.body()));
         }
         return MAPPER.readTree(resp.body());
+    }
+
+    /** Bounded response body preview for error messages (avoids huge logs/DB fields). */
+    static String preview(String body) {
+        if (body == null || body.isEmpty()) {
+            return "";
+        }
+        if (body.length() <= ERROR_BODY_PREVIEW) {
+            return body;
+        }
+        return body.substring(0, ERROR_BODY_PREVIEW) + "...(truncated, " + body.length() + " chars)";
     }
 
     private static JsonNode unwrap(JsonNode root) {
@@ -249,22 +298,40 @@ public class SupersetClient {
 
     /** Find numeric id of an entity by uuid using the list endpoint filter. */
     public Long findIdByUuid(String baseUrl, String token, String resource, String uuid) throws Exception {
-        String q = "(filters:!((col:uuid,opr:eq,value:'" + uuid + "')))";
+        if (uuid == null) {
+            return null;
+        }
+        String cacheKey = resource + "|" + uuid;
+        java.util.Optional<Long> cached = idCache.get(cacheKey);
+        if (cached != null) {
+            return cached.orElse(null);
+        }
+        String q = "(filters:!((col:uuid,opr:eq,value:'" + risonString(uuid) + "')))";
         String path = "/api/v1/" + resource + "/?q="
                 + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
         JsonNode root = getJson(baseUrl, token, path, false);
-        if (root == null) {
-            return null;
+        Long resultId = null;
+        if (root != null) {
+            JsonNode ids = root.path("ids");
+            if (ids.isArray() && !ids.isEmpty()) {
+                resultId = ids.get(0).asLong();
+            } else {
+                JsonNode result = root.path("result");
+                if (result.isArray() && !result.isEmpty()) {
+                    resultId = result.get(0).path("id").asLong();
+                }
+            }
         }
-        JsonNode ids = root.path("ids");
-        if (ids.isArray() && !ids.isEmpty()) {
-            return ids.get(0).asLong();
+        idCache.put(cacheKey, java.util.Optional.ofNullable(resultId));
+        return resultId;
+    }
+
+    /** Escape a value for a single-quoted Rison string (the ! escape character). */
+    static String risonString(String value) {
+        if (value == null) {
+            return "";
         }
-        JsonNode result = root.path("result");
-        if (result.isArray() && !result.isEmpty()) {
-            return result.get(0).path("id").asLong();
-        }
-        return null;
+        return value.replace("!", "!!").replace("'", "!'");
     }
 
     /** GET item by numeric id, returning the inner {@code result} object (or null on 404). */
