@@ -74,7 +74,6 @@
         <div class="row">
             <label>Профиль</label>
             <select id="profileSelect" style="min-width:180px"></select>
-            <button id="loadBtn">Загрузить</button>
             <button id="deleteBtn">Удалить</button>
         </div>
         <div class="row">
@@ -290,7 +289,6 @@
         updateProfileHint();
     }
 
-    $('loadBtn').onclick = () => loadSelectedProfile();
     $('profileSelect').addEventListener('change', () => loadSelectedProfile());
     $('resetProfileBtn').onclick = () => {
         resetProfileForm();
