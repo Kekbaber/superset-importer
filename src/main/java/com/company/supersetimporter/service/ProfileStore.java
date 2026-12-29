@@ -3,12 +3,17 @@ package com.company.supersetimporter.service;
 import com.company.supersetimporter.model.Profile;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,6 +25,7 @@ import java.util.List;
 @Service
 public class ProfileStore {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ProfileStore.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path file;
     private final SecretCrypto crypto;
@@ -44,11 +50,19 @@ public class ProfileStore {
                     });
             List<Profile> result = new ArrayList<>();
             for (StoredProfile s : stored) {
-                result.add(new Profile(s.name(), s.baseUrl(), s.username(), crypto.decrypt(s.password())));
+                try {
+                    result.add(new Profile(s.name(), s.baseUrl(), s.username(),
+                            crypto.decrypt(s.password())));
+                } catch (RuntimeException e) {
+                    LOGGER.warn("skipping profile '{}': cannot decrypt password: {}",
+                            s.name(), e.getMessage());
+                }
             }
             return result;
         } catch (IOException e) {
-            return new ArrayList<>();
+            // Never silently return an empty list: the next save() would wipe the file.
+            throw new IllegalStateException("cannot read profiles file " + file + ": "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
         }
     }
 
@@ -60,6 +74,13 @@ public class ProfileStore {
         String name = p.getName() == null ? "" : p.getName().trim();
         if (name.isEmpty()) {
             throw new IllegalArgumentException("profile name is required");
+        }
+        if (name.length() > 128) {
+            throw new IllegalArgumentException("profile name is too long (max 128 characters)");
+        }
+        if (name.chars().anyMatch(c -> c == '/' || c == '\\' || Character.isISOControl(c))) {
+            throw new IllegalArgumentException(
+                    "profile name must not contain '/', '\\' or control characters");
         }
         if (p.getBaseUrl() == null || p.getBaseUrl().isBlank()) {
             throw new IllegalArgumentException("base URL is required");
@@ -120,20 +141,38 @@ public class ProfileStore {
 
     private void write(List<Profile> list) throws IOException {
         Path abs = file.toAbsolutePath();
-        if (abs.getParent() != null) {
-            Files.createDirectories(abs.getParent());
+        Path parent = abs.getParent();
+        if (parent == null) {
+            parent = Path.of(".").toAbsolutePath();
         }
+        Files.createDirectories(parent);
         List<StoredProfile> stored = new ArrayList<>();
         for (Profile p : list) {
             stored.add(new StoredProfile(p.getName(), p.getBaseUrl(), p.getUsername(),
                     crypto.encrypt(p.getPassword())));
         }
-        // Restrict permissions on POSIX so the file is not world-readable.
-        mapper.writerWithDefaultPrettyPrinter().writeValue(abs.toFile(), stored);
+        // Write to a temp file in the same directory, restrict its permissions,
+        // then atomically replace the target so a crash cannot leave half a file.
+        Path tmp = Files.createTempFile(parent, abs.getFileName().toString(), ".tmp");
         try {
-            Files.setPosixFilePermissions(abs, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-        } catch (Exception ignored) {
-            // non-POSIX filesystem
+            mapper.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), stored);
+            try {
+                Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------"));
+            } catch (Exception ignored) {
+                // non-POSIX filesystem (Windows)
+            }
+            try {
+                Files.move(tmp, abs, StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, abs, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+            }
+            throw e;
         }
     }
 }

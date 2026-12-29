@@ -4,11 +4,14 @@ import com.company.supersetimporter.model.Profile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProfileStoreTest {
 
@@ -72,5 +75,57 @@ class ProfileStoreTest {
         r2.setOriginalName("A");
         assertThrows(IllegalArgumentException.class, () -> s.save(r2));
         assertEquals(2, s.list().size());
+
+        // path separators / control characters are not allowed in profile names
+        assertThrows(IllegalArgumentException.class,
+                () -> s.save(new Profile("bad/name", "http://c", "admin", "p")));
+        assertThrows(IllegalArgumentException.class,
+                () -> s.save(new Profile("bad\\name", "http://c", "admin", "p")));
+        // regular special characters are still fine
+        s.save(new Profile("Профиль (test) #1", "http://c", "admin", "p"));
+        assertEquals(3, s.list().size());
+    }
+
+    @Test
+    void corruptedProfilesFileIsNotOverwritten() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        Path file = tmp.resolve("profiles.json");
+        String broken = "{not valid json";
+        Files.writeString(file, broken);
+        ProfileStore s = new ProfileStore(file.toString(), crypto);
+
+        assertThrows(IllegalStateException.class, s::list);
+        assertThrows(IllegalStateException.class,
+                () -> s.save(new Profile("A", "http://a", "admin", "pass")));
+        assertThrows(IllegalStateException.class, () -> s.delete("A"));
+        assertEquals(broken, Files.readString(file));
+    }
+
+    @Test
+    void saveLeavesNoTempFiles() throws Exception {
+        ProfileStore s = store();
+        s.save(new Profile("A", "http://a", "admin", "pass"));
+        try (var files = Files.list(tmp)) {
+            assertTrue(files.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test
+    void undecryptableProfileDoesNotBreakList() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        Path file = tmp.resolve("profiles.json");
+        String goodEnc = crypto.encrypt("pass");
+        Files.writeString(file, """
+                [
+                  {"name":"bad","baseUrl":"http://b","username":"u","password":"enc:AAAA"},
+                  {"name":"good","baseUrl":"http://g","username":"u","password":"%s"}
+                ]
+                """.formatted(goodEnc));
+        ProfileStore s = new ProfileStore(file.toString(), crypto);
+
+        List<Profile> list = s.list();
+        assertEquals(1, list.size());
+        assertEquals("good", list.get(0).getName());
+        assertEquals("pass", list.get(0).getPassword());
     }
 }

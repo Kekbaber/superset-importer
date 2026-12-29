@@ -1,6 +1,9 @@
 package com.company.supersetimporter.config;
 
+import com.company.supersetimporter.service.AtomicFile;
 import com.company.supersetimporter.service.LoginAttemptService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +36,8 @@ import java.util.LinkedHashMap;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(SecurityConfig.class);
+
     @Value("${importer.username:admin}")
     private String username;
 
@@ -57,6 +62,15 @@ public class SecurityConfig {
     public SecurityConfig(LoginAttemptService attempts, LoginRateLimitFilter rateLimitFilter) {
         this.attempts = attempts;
         this.rateLimitFilter = rateLimitFilter;
+    }
+
+    @jakarta.annotation.PostConstruct
+    void warnAboutDefaultCredentials() {
+        if ("admin".equals(password)) {
+            LOGGER.warn("SECURITY WARNING: default login password 'admin' is enabled for user '{}'. "
+                    + "Set IMPORTER_USERNAME and IMPORTER_PASSWORD before exposing the service.",
+                    username);
+        }
     }
 
     @Bean
@@ -89,16 +103,7 @@ public class SecurityConfig {
                 }
             }
             String hash = passwordEncoder().encode(password);
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
-            }
-            Files.writeString(path, hash);
-            try {
-                Files.setPosixFilePermissions(path,
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            } catch (Exception ignored) {
-                // non-POSIX filesystem
-            }
+            AtomicFile.write(path, hash);
             return hash;
         } catch (IOException e) {
             throw new RuntimeException("cannot resolve password hash: " + e.getMessage(), e);
@@ -139,16 +144,7 @@ public class SecurityConfig {
             byte[] bytes = new byte[32];
             new java.security.SecureRandom().nextBytes(bytes);
             String key = java.util.Base64.getEncoder().encodeToString(bytes);
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
-            }
-            Files.writeString(path, key);
-            try {
-                Files.setPosixFilePermissions(path,
-                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            } catch (Exception ignored) {
-                // non-POSIX filesystem
-            }
+            AtomicFile.write(path, key);
             return key;
         } catch (IOException e) {
             throw new RuntimeException("cannot resolve remember-me key: " + e.getMessage(), e);
@@ -161,11 +157,21 @@ public class SecurityConfig {
         handler.setCsrfRequestAttributeName(null);
 
         AuthenticationSuccessHandler successHandler = (request, response, authentication) -> {
-            attempts.loginSucceeded(LoginRateLimitFilter.clientIp(request));
+            String ip = rateLimitFilter.clientIp(request);
+            attempts.loginSucceeded(LoginRateLimitFilter.ipKey(ip));
+            String user = LoginRateLimitFilter.username(request);
+            if (user != null) {
+                attempts.loginSucceeded(LoginRateLimitFilter.userKey(user));
+            }
             response.sendRedirect("/");
         };
         AuthenticationFailureHandler failureHandler = (request, response, exception) -> {
-            attempts.loginFailed(LoginRateLimitFilter.clientIp(request));
+            String ip = rateLimitFilter.clientIp(request);
+            attempts.loginFailed(LoginRateLimitFilter.ipKey(ip));
+            String user = LoginRateLimitFilter.username(request);
+            if (user != null) {
+                attempts.loginFailed(LoginRateLimitFilter.userKey(user));
+            }
             response.sendRedirect("/login.html?error");
         };
 

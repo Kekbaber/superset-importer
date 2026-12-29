@@ -37,21 +37,17 @@ public class SecretCrypto {
         try {
             if (Files.exists(path)) {
                 byte[] k = Files.readAllBytes(path);
-                if (k.length == KEY_LEN) {
-                    return k;
+                if (k.length != KEY_LEN) {
+                    // Never overwrite a damaged key: existing passwords would become
+                    // undecryptable forever. Fail loudly so the admin can restore it.
+                    throw new IllegalStateException("invalid secret key file " + path
+                            + ": expected " + KEY_LEN + " bytes, got " + k.length);
                 }
-            }
-            if (path.getParent() != null) {
-                Files.createDirectories(path.getParent());
+                return k;
             }
             byte[] k = new byte[KEY_LEN];
             random.nextBytes(k);
-            Files.write(path, k);
-            try {
-                Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"));
-            } catch (Exception ignored) {
-                // non-POSIX filesystem (Windows)
-            }
+            AtomicFile.write(path, k);
             return k;
         } catch (Exception e) {
             throw new RuntimeException("cannot load/create secret key: " + e.getMessage(), e);

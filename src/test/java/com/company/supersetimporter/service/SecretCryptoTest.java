@@ -3,10 +3,13 @@ package com.company.supersetimporter.service;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SecretCryptoTest {
@@ -36,5 +39,17 @@ class SecretCryptoTest {
         String keyFile = tmp.resolve("secret.key").toString();
         String encrypted = new SecretCrypto(keyFile).encrypt("value");
         assertEquals("value", new SecretCrypto(keyFile).decrypt(encrypted));
+    }
+
+    @Test
+    void invalidKeyLengthIsRejectedWithoutOverwriting() throws Exception {
+        Path keyFile = tmp.resolve("secret.key");
+        byte[] bad = new byte[]{1, 2, 3};
+        Files.write(keyFile, bad);
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> new SecretCrypto(keyFile.toString()));
+        assertTrue(ex.getMessage().contains("secret key"), ex.getMessage());
+        assertArrayEquals(bad, Files.readAllBytes(keyFile));
     }
 }
