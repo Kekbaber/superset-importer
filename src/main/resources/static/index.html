@@ -14,6 +14,10 @@
         .ver { font-size:12px; color:var(--muted); font-weight:400; margin-left:8px; }
         .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
         .archive-card { border-top:3px solid var(--accent); }
+        .spinner { display:inline-block; width:10px; height:10px; border:2px solid #cfd6dd;
+            border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite;
+            vertical-align:middle; margin-right:5px; }
+        @keyframes spin { to { transform:rotate(360deg); } }
         .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
         label { color:var(--muted); font-size:13px; min-width:70px; }
         input[type=text], input[type=password], select { padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
@@ -348,6 +352,7 @@
     $('deleteBtn').onclick = async () => {
         const name = $('profileSelect').value;
         if (!name) return;
+        if (!confirm(`Удалить профиль '${name}'?`)) return;
         await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
         appendLog(`Профиль '${name}' удалён`);
         if (activeProfile === name) activeProfile = '';
@@ -385,6 +390,8 @@
         return a;
     }
 
+    // Mirror of server-side SelectionResolver (dashboard -> charts -> datasets -> databases).
+    // Keep addDependencies/pruneUp in sync with SelectionResolver.resolve.
     function addDependencies(a) {
         if (a.endpoint === 'dashboard_only') return;
         const p = a.preview;
@@ -623,6 +630,19 @@
         });
     }
 
+    function resetCompare() {
+        if (compareTimer) { clearTimeout(compareTimer); compareTimer = null; }
+        if (compareAbort) { compareAbort.abort(); compareAbort = null; }
+        compareSeq++;
+        archives.forEach(a => { a.compareStatus = {}; });
+        $('compareInfo').textContent = '';
+    }
+
+    function refreshCompareAfterArchivesChange() {
+        if (!archives.length) { resetCompare(); return; }
+        scheduleCompare(0);
+    }
+
     // ---- archive events ----
     $('archives').addEventListener('click', e => {
         const btn = e.target.closest('button[data-role="remove"]');
@@ -631,6 +651,7 @@
         const uploadId = cardEl.dataset.upload;
         archives = archives.filter(a => a.preview.uploadId !== uploadId);
         cardEl.remove();
+        refreshCompareAfterArchivesChange();
     });
 
     $('archives').addEventListener('change', e => {
@@ -705,7 +726,7 @@
         }
     };
 
-    $('clearBtn').onclick = () => { archives = []; $('compareInfo').textContent = ''; renderArchives(); };
+    $('clearBtn').onclick = () => { archives = []; renderArchives(); resetCompare(); };
 
     // ---- import / compare payload ----
     function archivesPayload() {
@@ -728,6 +749,7 @@
     // ---- auto compare ----
     let compareTimer = null;
     let compareSeq = 0;
+    let compareAbort = null;
 
     function hasCredentials() {
         const base = $('baseUrl').value.trim();
@@ -742,6 +764,7 @@
     }
 
     async function runCompare() {
+        if (compareAbort) { compareAbort.abort(); compareAbort = null; }
         if (!archives.length) { $('compareInfo').textContent = ''; return; }
         if (!hasCredentials()) {
             compareSeq++;
@@ -751,7 +774,9 @@
             return;
         }
         const seq = ++compareSeq;
-        $('compareInfo').textContent = 'сравнение с сервером...';
+        const controller = new AbortController();
+        compareAbort = controller;
+        $('compareInfo').innerHTML = '<span class="spinner"></span>сравнение с сервером...';
         try {
             const body = {
                 baseUrl: $('baseUrl').value,
@@ -763,7 +788,8 @@
             const res = await api('/api/archives/compare', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
+                body: JSON.stringify(body),
+                signal: controller.signal
             });
             if (seq !== compareSeq) return;
             if (!res.ok) {
@@ -797,10 +823,13 @@
             (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
             $('compareInfo').textContent = `новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`;
         } catch (e) {
+            if (e && e.name === 'AbortError') return;
             if (seq === compareSeq) {
                 $('compareInfo').textContent = '';
                 appendLog('Ошибка запроса сравнения: ' + e);
             }
+        } finally {
+            if (compareAbort === controller) compareAbort = null;
         }
     }
 
@@ -812,6 +841,8 @@
     // ---- import ----
     $('importBtn').onclick = async () => {
         if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
+        const target = $('baseUrl').value.trim() || '?';
+        if (!confirm(`Импортировать архивов: ${archives.length} на ${target}? Существующие сущности будут перезаписаны.`)) return;
         const body = {
             baseUrl: $('baseUrl').value,
             username: $('username').value,
@@ -907,6 +938,9 @@
             td.appendChild(view);
             const retry = document.createElement('button');
             retry.textContent = 'Повторить';
+            const active = j.status === 'QUEUED' || j.status === 'RUNNING';
+            retry.disabled = active;
+            retry.title = active ? 'Задача ещё выполняется' : '';
             retry.onclick = () => retryJob(j.id);
             td.appendChild(retry);
             tr.appendChild(td);
