@@ -211,14 +211,22 @@ public class CompareService {
                                         + "; moving an existing dataset to another database is not supported"
                                         + " by Superset import");
                             }
+                            String overrideCatalog = trimToNull(explicit.catalog);
+                            String overrideSchema = trimToNull(explicit.schema);
                             String catalog;
                             String schema;
                             if (srv != null) {
-                                catalog = explicit.catalog != null ? explicit.catalog : srv.catalog();
-                                schema = explicit.schema != null ? explicit.schema : srv.schema();
+                                catalog = overrideCatalog != null ? overrideCatalog : srv.catalog();
+                                schema = overrideSchema != null ? overrideSchema : srv.schema();
+                            } else if (sameDb(targetDb, archiveDb)) {
+                                catalog = overrideCatalog != null ? overrideCatalog : archiveCatalog;
+                                schema = overrideSchema != null ? overrideSchema : archiveSchema;
                             } else {
-                                catalog = explicit.catalog != null ? explicit.catalog : archiveCatalog;
-                                schema = explicit.schema != null ? explicit.schema : archiveSchema;
+                                // catalog/schema are relative to the database: when moving a new
+                                // dataset to another DB, stale archive values would point at a
+                                // nonexistent catalog/schema on the target. Empty means default.
+                                catalog = overrideCatalog;
+                                schema = overrideSchema;
                             }
                             if (!sameDb(targetDb, archiveDb)
                                     || !sameText(catalog, archiveCatalog)
@@ -333,16 +341,24 @@ public class CompareService {
                                                              ImportRequest.DatabaseOverride override,
                                                              JsonNode srv) {
         Map<String, Object> copy = new LinkedHashMap<>(archive);
-        copy.put("database_uuid", override.databaseUuid == null ? null : override.databaseUuid.trim());
-        if (override.catalog != null) {
-            copy.put("catalog", override.catalog);
-        } else if (srv != null) {
-            copy.put("catalog", text(srv, "catalog"));
-        }
-        if (override.schema != null) {
-            copy.put("schema", override.schema);
-        } else if (srv != null) {
-            copy.put("schema", text(srv, "schema"));
+        String targetDb = trimToNull(override.databaseUuid);
+        String archiveDb = archive == null ? null : textValue(archive.get("database_uuid"));
+        String overrideCatalog = trimToNull(override.catalog);
+        String overrideSchema = trimToNull(override.schema);
+        copy.put("database_uuid", targetDb);
+        if (srv != null) {
+            copy.put("catalog", overrideCatalog != null ? overrideCatalog : text(srv, "catalog"));
+            copy.put("schema", overrideSchema != null ? overrideSchema : text(srv, "schema"));
+        } else if (!sameDb(targetDb, archiveDb)) {
+            copy.put("catalog", overrideCatalog);
+            copy.put("schema", overrideSchema);
+        } else {
+            if (overrideCatalog != null) {
+                copy.put("catalog", overrideCatalog);
+            }
+            if (overrideSchema != null) {
+                copy.put("schema", overrideSchema);
+            }
         }
         return copy;
     }

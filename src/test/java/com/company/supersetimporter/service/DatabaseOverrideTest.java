@@ -29,6 +29,7 @@ import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -174,7 +175,7 @@ class DatabaseOverrideTest {
     }
 
     @Test
-    void explicitOverrideKeepsArchiveCatalogAndSchemaWhenOmitted() throws Exception {
+    void explicitOverrideUsesTargetDefaultsWhenCatalogSchemaOmitted() throws Exception {
         HttpServer server = mockServer(false);
         try {
             ArchiveService archiveService = new ArchiveService(
@@ -199,9 +200,75 @@ class DatabaseOverrideTest {
             ArchiveService.DatasetTarget target = remaps.get(preview.uploadId()).get("ds-1");
             assertNotNull(target);
             assertEquals("db-target", target.databaseUuid());
-            assertEquals("cat", target.catalog());
-            assertEquals("public", target.schema());
+            assertNull(target.catalog());
+            assertNull(target.schema());
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void explicitOverrideWithoutCatalogSchemaClearsArchiveValuesInYaml() throws Exception {
+        String[] capture = new String[1];
+        HttpServer server = mockServer(false, capture);
+
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        ProfileStore profileStore = new ProfileStore(tmp.resolve("profiles.json").toString(), crypto);
+        ImporterController controller = new ImporterController(
+                profileStore, queue, archiveService, compareService);
+        try {
+            ArchivePreview preview = archiveService.storeAndPreview(List.of(
+                    new MockMultipartFile("files", "dash.zip", "application/zip", sampleZip()))).get(0);
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+
+            ImportRequest req = new ImportRequest();
+            req.baseUrl = baseUrl;
+            req.username = "admin";
+            req.password = "secret";
+            ImportRequest.ArchiveSpec spec = new ImportRequest.ArchiveSpec();
+            spec.uploadId = preview.uploadId();
+            spec.endpoint = "assets";
+            spec.removeDb = false;
+            spec.selection.dashboards = List.of("dash-1");
+            ImportRequest.DatabaseOverride ov = new ImportRequest.DatabaseOverride();
+            ov.databaseUuid = "db-target";
+            spec.dbOverrides = new LinkedHashMap<>(Map.of("db-1", ov));
+            req.archives = List.of(spec);
+
+            ResponseEntity<Map<String, Object>> response = controller.importJob(req);
+            assertEquals(202, response.getStatusCode().value());
+            String jobId = (String) ((List<?>) response.getBody().get("jobIds")).get(0);
+            Job job = waitForFinish(store, jobId);
+            assertEquals("DONE", job.getStatus(), job.getError());
+
+            ResponseEntity<Resource> zipResp = controller.downloadArchive(jobId);
+            assertEquals(200, zipResp.getStatusCode().value());
+            String datasetYaml = null;
+            try (ZipInputStream zin = new ZipInputStream(zipResp.getBody().getInputStream())) {
+                ZipEntry e;
+                while ((e = zin.getNextEntry()) != null) {
+                    if (e.getName().endsWith("datasets/ds.yaml")) {
+                        datasetYaml = new String(zin.readAllBytes(), StandardCharsets.UTF_8);
+                    }
+                }
+            }
+            assertNotNull(datasetYaml);
+            assertTrue(datasetYaml.contains("database_uuid: db-target"), datasetYaml);
+            assertTrue(datasetYaml.contains("catalog: null"), datasetYaml);
+            assertTrue(datasetYaml.contains("schema: null"), datasetYaml);
+            assertFalse(datasetYaml.contains("catalog: cat"), datasetYaml);
+            assertFalse(datasetYaml.contains("schema: public"), datasetYaml);
+        } finally {
+            queue.shutdown();
+            store.close();
             server.stop(0);
         }
     }
