@@ -8,8 +8,10 @@ import com.company.supersetimporter.service.ArchiveService;
 import com.company.supersetimporter.service.CompareService;
 import com.company.supersetimporter.service.ImportQueueService;
 import com.company.supersetimporter.service.ProfileStore;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -70,6 +72,17 @@ public class ImporterController {
     @GetMapping("/api/version")
     public Map<String, String> version() {
         return Map.of("version", version);
+    }
+
+    @GetMapping("/api/changelog")
+    public List<Map<String, Object>> changelog() throws IOException {
+        ClassPathResource resource = new ClassPathResource("changelog.json");
+        if (!resource.exists()) {
+            return List.of();
+        }
+        try (java.io.InputStream in = resource.getInputStream()) {
+            return mapper.readValue(in, new TypeReference<List<Map<String, Object>>>() { });
+        }
     }
 
     // ---- profiles ----

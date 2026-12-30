@@ -94,13 +94,39 @@
         .db-map-row input[type=text] { width:150px; font-size:13px; padding:6px 8px; }
         .db-map-row input[type=text]:disabled { background:#f4f6f9; color:var(--muted); }
         .db-map .hint { margin-top:6px; }
+        .head-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+        .modal-backdrop { position:fixed; inset:0; z-index:3000; background:rgba(16,24,40,.45); display:flex; align-items:center; justify-content:center; padding:16px; }
+        .modal-backdrop[hidden] { display:none; }
+        .modal-card { background:#fff; border-radius:10px; width:min(780px, 100%); max-height:min(86vh, 900px); display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,.28); }
+        .modal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); }
+        .modal-title { font-size:16px; font-weight:600; }
+        .modal-body { padding:14px 16px 18px; overflow-y:auto; }
+        .changelog-entry { padding:12px 0; border-bottom:1px solid var(--border); }
+        .changelog-entry:first-child { padding-top:0; }
+        .changelog-entry:last-child { border-bottom:0; padding-bottom:0; }
+        .changelog-version-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+        .changelog-version { font-weight:600; font-size:15px; }
+        .changelog-entry-title { font-size:13px; color:var(--muted); margin-bottom:6px; }
+        .changelog-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
+        .changelog-list li { display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.35; }
+        .ch-badge { flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:8px; white-space:nowrap; margin-top:1px; }
+        .ch-added { background:#e7f6ec; color:#1d6b3f; }
+        .ch-changed { background:#eef4f7; color:#196b80; }
+        .ch-fixed { background:#fff3e0; color:#9a5a00; }
+        .ch-security { background:#fdecec; color:#a3261e; }
+        .ch-removed { background:#f1f2f4; color:#5a6472; }
+        .ch-current { background:var(--accent); color:#fff; }
+        .ch-unreleased { background:#fff3e0; color:#9a5a00; }
     </style>
 </head>
 <body>
 <div class="wrap">
     <div class="head">
         <h1>Superset Importer <span class="ver" id="version"></span></h1>
-        <button id="logoutBtn">Выйти</button>
+        <div class="head-actions">
+            <button id="changelogBtn" type="button">Что изменилось</button>
+            <button id="logoutBtn">Выйти</button>
+        </div>
     </div>
 
     <div class="card" id="profileCard">
@@ -190,6 +216,18 @@
     <button data-action="downloadSource" role="menuitem">Скачать оригинал</button>
     <button data-action="reuse" role="menuitem">Настроить заново</button>
 </div>
+<div id="changelogModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="changelogTitle">
+        <div class="modal-head">
+            <div>
+                <div class="modal-title" id="changelogTitle">Что изменилось</div>
+                <div class="hint" id="changelogSub"></div>
+            </div>
+            <button type="button" id="changelogClose" class="mini" aria-label="Закрыть">✕</button>
+        </div>
+        <div id="changelogBody" class="modal-body"></div>
+    </div>
+</div>
 
 <script>
     const $ = id => document.getElementById(id);
@@ -213,6 +251,8 @@
     let targetDbsAttemptedKey = '';
     let targetDbsLoadedKey = '';
     let targetDbsSeq = 0;
+    let appVersion = '';
+    let changelogCache = null;
 
     const EP_LABELS = {
         assets: 'Assets (полная перезапись)',
@@ -407,9 +447,79 @@
         try {
             const res = await api('/api/version');
             const data = await res.json();
-            if (data.version) $('version').textContent = 'v' + data.version;
+            if (data.version) {
+                appVersion = String(data.version);
+                $('version').textContent = 'v' + appVersion;
+            }
         } catch (e) { /* ignore */ }
     }
+
+    // ---- changelog ----
+    const CHANGELOG_TYPES = {
+        added: {label: 'Добавлено', cls: 'ch-added'},
+        changed: {label: 'Изменено', cls: 'ch-changed'},
+        fixed: {label: 'Исправлено', cls: 'ch-fixed'},
+        security: {label: 'Безопасность', cls: 'ch-security'},
+        removed: {label: 'Удалено', cls: 'ch-removed'}
+    };
+
+    function renderChangelogEntry(entry) {
+        const version = entry && entry.version != null ? String(entry.version) : '';
+        const isCurrent = !!(version && appVersion && version === appVersion);
+        const changes = Array.isArray(entry && entry.changes) ? entry.changes : [];
+        const rows = changes.map(c => {
+            const type = c && c.type != null ? String(c.type) : '';
+            const meta = CHANGELOG_TYPES[type] || {label: type || 'Изменение', cls: 'ch-changed'};
+            const text = c && c.text != null ? String(c.text) : '';
+            return `<li><span class="ch-badge ${esc(meta.cls)}">${esc(meta.label)}</span><span>${esc(text)}</span></li>`;
+        }).join('');
+        const badges = (isCurrent ? ' <span class="ch-badge ch-current">текущая</span>' : '')
+            + (entry && entry.released === false ? ' <span class="ch-badge ch-unreleased">в разработке</span>' : '');
+        const date = entry && entry.date ? ` <span class="hint">${esc(entry.date)}</span>` : '';
+        const title = entry && entry.title
+            ? `<div class="changelog-entry-title">${esc(entry.title)}</div>` : '';
+        return `<div class="changelog-entry">
+            <div class="changelog-version-row"><span class="changelog-version">v${esc(version)}</span>${badges}${date}</div>
+            ${title}
+            <ul class="changelog-list">${rows}</ul>
+        </div>`;
+    }
+
+    async function openChangelog() {
+        $('changelogSub').textContent = appVersion ? 'Текущая версия: v' + appVersion : '';
+        $('changelogModal').hidden = false;
+        $('changelogBody').innerHTML = '<span class="spinner"></span>загрузка...';
+        try {
+            if (!changelogCache) {
+                const res = await api('/api/changelog');
+                if (!res.ok) {
+                    $('changelogBody').textContent = 'Не удалось загрузить список изменений: ' + await errorText(res);
+                    return;
+                }
+                changelogCache = await res.json();
+            }
+            if (!Array.isArray(changelogCache) || !changelogCache.length) {
+                $('changelogBody').innerHTML = '<div class="hint">История изменений пока пуста.</div>';
+                return;
+            }
+            $('changelogBody').innerHTML = changelogCache.map(renderChangelogEntry).join('');
+        } catch (e) {
+            $('changelogBody').textContent = 'Ошибка загрузки: ' + e;
+        }
+    }
+
+    function closeChangelog() {
+        $('changelogModal').hidden = true;
+    }
+
+    $('changelogBtn').onclick = openChangelog;
+    $('changelogClose').onclick = closeChangelog;
+    $('changelogModal').addEventListener('click', e => {
+        if (e.target === $('changelogModal')) closeChangelog();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !$('changelogModal').hidden) closeChangelog();
+    });
 
     // ---- profiles ----
     function updateProfileSummary() {

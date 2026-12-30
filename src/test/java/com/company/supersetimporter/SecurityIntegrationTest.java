@@ -58,6 +58,10 @@ class SecurityIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.error").value("unauthorized"));
+        mvc.perform(get("/api/changelog"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("unauthorized"));
     }
 
     @Test
@@ -88,5 +92,9 @@ class SecurityIntegrationTest {
         mvc.perform(get("/api/version").cookie(remember))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").exists());
+        mvc.perform(get("/api/changelog").cookie(remember))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].version").exists())
+                .andExpect(jsonPath("$[0].changes").isArray());
     }
 }
