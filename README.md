@@ -160,7 +160,9 @@ package-windows.cmd
 
 - `target\dist\SupersetImporter\` — готовая папка: `SupersetImporter.exe`,
   `app\` и `runtime\` (JRE на компьютере пользователя не нужна);
-- `target\dist\SupersetImporter-1.9.0-windows-x64.zip` — тот же комплект архивом.
+- `target\dist\SupersetImporter-1.9.0-windows-x64.zip` — тот же комплект архивом
+  (в корне папки лежат `VERSION` с номером версии и скрипты обновления
+  `update.cmd`/`update.ps1`).
 
 Использование:
 
@@ -206,7 +208,8 @@ package-windows.cmd
 
 - `target/dist/SupersetImporter/` — готовая папка: `bin/SupersetImporter`,
   `lib/` и встроенный рантайм;
-- `target/dist/SupersetImporter-<version>-linux-x64.tar.gz` — тот же комплект архивом.
+- `target/dist/SupersetImporter-<version>-linux-x64.tar.gz` — тот же комплект архивом
+  (в корне папки лежат `VERSION` с номером версии и скрипт обновления `update.sh`).
 
 Использование:
 
@@ -226,6 +229,58 @@ package-windows.cmd
 лаунчер повторно при уже работающем сервере, он просто откроет браузер.
 GitHub Actions собирает Windows- и Linux-архивы автоматически на push в `main`
 и прикрепляет их к релизу на тегах `v*`.
+
+### Обновление портативной сборки
+
+В корне готовой папки лежат `VERSION` и скрипт обновления: `update.cmd` (он же
+запускает `update.ps1`) для Windows и `update.sh` для Linux. Скрипт проверяет
+последний релиз `Kekbaber/superset-importer` через GitHub API, определяет
+платформенный архив (`SupersetImporter-<version>-windows-x64.zip` или
+`SupersetImporter-<version>-linux-x64.tar.gz`), скачивает его и файл
+`<asset>.sha256`, проверяет SHA-256 и обновляет файлы программы **на месте**,
+сохраняя папку `data/` без изменений. Если последняя версия не новее текущей,
+скрипт сообщает, что обновление не требуется.
+
+Перед обновлением закройте приложение: если `SupersetImporter` запущен, скрипт
+откажется обновляться и попросит завершить его. Перед заменой файлов
+(`SupersetImporter.exe`, `bin`, `app`, `runtime`, `lib`, `VERSION`, скрипты
+обновления — всё, кроме `data`) создаётся резервная копия
+`backup-<текущая_версия>-<timestamp>` рядом с папкой `SupersetImporter`.
+При ошибке на одном из шагов файлы автоматически откатываются из резервной
+копии; после успешного обновления остаётся только последний backup. `data/`
+(`profiles.json`, H2, ключи, `uploads`, `logs`, `app.lock`) никогда не
+изменяется и не удаляется.
+
+Использование:
+
+```cmd
+update.cmd --check
+update.cmd
+update.cmd --no-restart
+update.cmd --file C:\Updates\SupersetImporter-1.9.1-windows-x64.zip
+```
+
+```bash
+./update.sh --check
+./update.sh
+./update.sh --no-restart
+./update.sh --file ./SupersetImporter-1.9.1-linux-x64.tar.gz
+```
+
+Флаги одинаковы (в PowerShell с большой буквы): `--check`/`-Check` — только
+проверить наличие нового релиза, ничего не скачивать и не менять; `--no-restart`/
+`-NoRestart` — не запускать приложение после обновления; `--file <path>`/`-File
+<path>` — обновление из локального архива без обращения к GitHub (рядом должен
+лежать файл `<архив>.sha256`; формат — строка `sha256sum` или просто 64 hex-символа).
+Режим `--file` удобен для закрытой сети: архив и его `.sha256` можно скачать
+на машине с доступом в интернет и перенести на флешке. Для нестандартного
+репозитория или снятия лимитов GitHub API поддерживаются переменные окружения
+`UPDATE_REPO` (по умолчанию `Kekbaber/superset-importer`) и `GITHUB_TOKEN`
+(необязательно). После успешного обновления скрипт запускает новую версию
+(`SupersetImporter.exe` или `./bin/SupersetImporter`), если не указан
+`--no-restart`. Скрипт обновления рассчитан на Linux x64 для `update.sh` и
+Windows x64 PowerShell для `update.cmd`/`update.ps1`; для работы `update.sh`
+нужны `curl`, `tar` и `sha256sum`.
 
 ## Лицензия
 

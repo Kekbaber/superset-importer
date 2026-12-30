@@ -79,6 +79,14 @@ if [[ ! -x "$launcher" ]]; then
     exit 1
 fi
 
+printf '%s\n' "$version" > "$app_dir/VERSION"
+if [[ ! -f "$ROOT/packaging/update.sh" ]]; then
+    echo "Required updater file not found: $ROOT/packaging/update.sh" >&2
+    exit 1
+fi
+cp "$ROOT/packaging/update.sh" "$app_dir/update.sh"
+chmod +x "$app_dir/update.sh"
+
 archive="$dest_dir/SupersetImporter-$version-linux-x64.tar.gz"
 rm -f "$archive"
 echo "==> Creating tar.gz archive ..."
