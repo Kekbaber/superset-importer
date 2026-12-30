@@ -336,6 +336,22 @@ update.cmd --file C:\Updates\SupersetImporter-1.9.1-windows-x64.zip
 Windows x64 PowerShell для `update.cmd`/`update.ps1`; для работы `update.sh`
 нужны `curl`, `tar` и `sha256sum`.
 
+## Релизы и контрольные суммы
+
+Workflow `.github/workflows/release.yml` читает версию из `pom.xml` при push в
+`main`. Если тег `v<версия>` ещё не существует, собираются архивы
+`SupersetImporter-<версия>-windows-x64.zip` и
+`SupersetImporter-<версия>-linux-x64.tar.gz`, для каждого создаётся файл
+`<архив>.sha256` в формате `sha256sum`, затем создаются тег и GitHub Release
+с архивами и контрольными суммами. Если тег уже существует, релиз не
+перезаписывается — собираются только артефакты.
+
+Проверка скачанного архива:
+
+```bash
+sha256sum -c SupersetImporter-<версия>-linux-x64.tar.gz.sha256
+```
+
 ## Лицензия
 
 Проект распространяется под лицензией [MIT](LICENSE) — можно свободно использовать, изменять и распространять при сохранении копирайта и текста лицензии.

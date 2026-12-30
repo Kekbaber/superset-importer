@@ -1,0 +1,252 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      release_needed: ${{ steps.tag.outputs.release_needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine version from pom.xml
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+
+          ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+          root = ET.parse('pom.xml').getroot()
+          node = root.find('m:version', ns)
+          version = (node.text or '').strip() if node is not None else ''
+          if not version:
+              raise SystemExit('Could not determine project version from pom.xml')
+          if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+-]*', version):
+              raise SystemExit(f'Unsupported version format in pom.xml: {version!r}')
+          print(version)
+          PY
+          )"
+          if [[ -z "$version" ]]; then
+            echo "Could not determine project version from pom.xml" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $version (tag v$version)"
+
+      - name: Check whether release tag already exists
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; skipping release, building artifacts only."
+            echo "release_needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tag $TAG does not exist; release will be created after builds."
+            echo "release_needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build portable Windows app
+        shell: pwsh
+        run: ./package-windows.ps1
+
+      - name: Prepare release asset
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = "target/dist/SupersetImporter-$env:VERSION-windows-x64.zip"
+          if (-not (Test-Path -Path $src -PathType Leaf)) {
+            throw "Expected archive not found: $src"
+          }
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          Copy-Item -Path $src -Destination "release-assets/SupersetImporter-$env:VERSION-windows-x64.zip"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release-assets/SupersetImporter-*-windows-x64.zip
+          if-no-files-found: error
+
+  build-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build portable Linux app
+        run: ./package-linux.sh
+
+      - name: Smoke test portable Linux app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke
+          cp -r target/dist/SupersetImporter smoke/
+          cd smoke/SupersetImporter
+          IMPORTER_OPEN_BROWSER=false ./bin/SupersetImporter --server.port=18090 >"$RUNNER_TEMP/linux-app.log" 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18090/login.html >/dev/null 2>&1; then
+              echo "Smoke test OK"
+              exit 0
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/linux-app.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/linux-app.log"
+          exit 1
+
+      - name: Prepare release asset
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          src="target/dist/SupersetImporter-${VERSION}-linux-x64.tar.gz"
+          if [[ ! -f "$src" ]]; then
+            echo "Expected archive not found: $src" >&2
+            exit 1
+          fi
+          mkdir -p release-assets
+          cp "$src" "release-assets/SupersetImporter-${VERSION}-linux-x64.tar.gz"
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: release-assets/SupersetImporter-*-linux-x64.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    needs:
+      - prepare
+      - build-windows
+      - build-linux
+    if: needs.prepare.outputs.release_needed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release-assets
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-x64
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for asset in \
+            "SupersetImporter-${VERSION}-windows-x64.zip" \
+            "SupersetImporter-${VERSION}-linux-x64.tar.gz"; do
+            if [[ ! -f "$asset" ]]; then
+              echo "Missing expected asset: $asset" >&2
+              exit 1
+            fi
+            sha256sum "$asset" > "${asset}.sha256"
+          done
+          ls -l
+          cat ./*.sha256
+
+      - name: Re-check release tag before publishing
+        id: check
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG appeared while building; skipping release."
+            echo "create_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create version tag
+        if: steps.check.outputs.create_release == 'true'
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Superset Importer ${{ needs.prepare.outputs.version }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/SupersetImporter-${{ needs.prepare.outputs.version }}-windows-x64.zip
+            release-assets/SupersetImporter-${{ needs.prepare.outputs.version }}-windows-x64.zip.sha256
+            release-assets/SupersetImporter-${{ needs.prepare.outputs.version }}-linux-x64.tar.gz
+            release-assets/SupersetImporter-${{ needs.prepare.outputs.version }}-linux-x64.tar.gz.sha256
