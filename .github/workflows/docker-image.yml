@@ -1,0 +1,93 @@
+name: Docker Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image version without leading v (defaults to pom.xml version)"
+        required: false
+        type: string
+  push:
+    tags:
+      - 'v*'
+  workflow_call:
+    inputs:
+      version:
+        description: "Image version without leading v (defaults to tag or pom.xml version)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-}"
+          if [ -z "$version" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            version="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$version" ]; then
+            version="$(awk '
+              /<artifactId>superset-importer<\/artifactId>/ { found = 1 }
+              found && /<version>/ {
+                gsub(/.*<version>/, "")
+                gsub(/<\/version>.*/, "")
+                print
+                exit
+              }
+            ' pom.xml)"
+          fi
+          version="${version#v}"
+          if [ -z "$version" ]; then
+            echo "Failed to determine image version" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "Using version: ${version} (sha-${GITHUB_SHA::7})"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/kekbaber/superset-importer:${{ steps.version.outputs.version }}
+            ghcr.io/kekbaber/superset-importer:latest
+            ghcr.io/kekbaber/superset-importer:sha-${{ steps.version.outputs.short_sha }}
+          labels: |
+            org.opencontainers.image.title=Superset Importer
+            org.opencontainers.image.description=Web tool for importing Superset dashboards (with charts and datasets) via the API
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/Kekbaber/superset-importer
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
+            VCS_REF=${{ github.sha }}

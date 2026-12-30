@@ -1,5 +1,8 @@
 services:
   superset-importer:
+    image: ghcr.io/kekbaber/superset-importer:${IMPORTER_VERSION:-latest}
+    # Local build is still supported: `docker compose up -d --build`.
+    # Without --build, `docker compose pull` / `up -d` uses the GHCR image above.
     build: .
     container_name: superset-importer
     ports:
