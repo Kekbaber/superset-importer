@@ -168,11 +168,22 @@ jobs:
           path: release-assets/SupersetImporter-*-linux-x64.tar.gz
           if-no-files-found: error
 
+  build-docker:
+    needs: prepare
+    if: needs.prepare.outputs.release_needed == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   publish-release:
     needs:
       - prepare
       - build-windows
       - build-linux
+      - build-docker
     if: needs.prepare.outputs.release_needed == 'true'
     runs-on: ubuntu-latest
     permissions:

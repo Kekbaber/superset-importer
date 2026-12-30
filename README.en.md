@@ -38,7 +38,7 @@ To pin a specific image version, set `IMPORTER_VERSION` in `.env` (defaults to `
 
 ```bash
 # .env
-IMPORTER_VERSION=1.9.1
+IMPORTER_VERSION=1.9.2
 ```
 
 Building locally from source is still supported:
@@ -71,14 +71,14 @@ You can also use the host scripts in `scripts/` (`update-docker.sh` for Linux/ma
 ```bash
 ./scripts/update-docker.sh --check            # only check the available version
 ./scripts/update-docker.sh                    # update to the latest release (with backup)
-./scripts/update-docker.sh --version 1.9.1    # specific version
+./scripts/update-docker.sh --version 1.9.2    # specific version
 ./scripts/update-docker.sh --no-backup        # skip the ./data backup
 ```
 
 ```powershell
 .\scripts\update-docker.ps1 -Check
 .\scripts\update-docker.ps1
-.\scripts\update-docker.ps1 -Version 1.9.1
+.\scripts\update-docker.ps1 -Version 1.9.2
 .\scripts\update-docker.ps1 -NoBackup
 ```
 
@@ -195,7 +195,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.9.1.jar
+java -jar target/superset-importer-1.9.2.jar
 ```
 
 Default port is 8090 (change via `--server.port=`).
@@ -212,7 +212,7 @@ The script builds the jar, runs `jpackage`, and creates:
 
 - `target\dist\SupersetImporter\` — ready-to-use folder: `SupersetImporter.exe`,
   `app\` and `runtime\` (no JRE required on the user's computer);
-- `target\dist\SupersetImporter-1.9.0-windows-x64.zip` — the same bundle as an archive
+- `target\dist\SupersetImporter-1.9.2-windows-x64.zip` — the same bundle as an archive
   (the folder root contains `VERSION` and the update scripts `update.cmd`/`update.ps1`).
 
 Usage:
@@ -282,7 +282,7 @@ the launcher again while the server is already running just opens the browser.
 GitHub Actions automatically builds the Windows and Linux archives on push to `main`
 and attaches them to the release on `v*` tags.
 
-### Updating the portable build
+## Updating the portable build
 
 The ready-to-use folder root contains `VERSION` and an update script: `update.cmd`
 (which invokes `update.ps1`) on Windows and `update.sh` on Linux. The script checks
@@ -308,14 +308,14 @@ Usage:
 update.cmd --check
 update.cmd
 update.cmd --no-restart
-update.cmd --file C:\Updates\SupersetImporter-1.9.1-windows-x64.zip
+update.cmd --file C:\Updates\SupersetImporter-1.9.2-windows-x64.zip
 ```
 
 ```bash
 ./update.sh --check
 ./update.sh
 ./update.sh --no-restart
-./update.sh --file ./SupersetImporter-1.9.1-linux-x64.tar.gz
+./update.sh --file ./SupersetImporter-1.9.2-linux-x64.tar.gz
 ```
 
 The flags are the same (PowerShell names are capitalized): `--check`/`-Check` —
@@ -332,6 +332,22 @@ successful update the script starts the new version (`SupersetImporter.exe` or
 `./bin/SupersetImporter`) unless `--no-restart` is given. `update.sh` targets
 Linux x64 and requires `curl`, `tar` and `sha256sum`; `update.cmd`/`update.ps1`
 target Windows x64 PowerShell.
+
+## Releases and checksums
+
+The `.github/workflows/release.yml` workflow reads the version from `pom.xml` on
+push to `main`. If the `v<version>` tag does not exist yet, it builds
+`SupersetImporter-<version>-windows-x64.zip` and
+`SupersetImporter-<version>-linux-x64.tar.gz`, creates a `<archive>.sha256`
+checksum file in `sha256sum` format for each, publishes the Docker image to GHCR,
+then creates the tag and a GitHub Release with the archives and checksums. If the
+tag already exists, the release is not recreated — only artifacts are built.
+
+Verify a downloaded archive:
+
+```bash
+sha256sum -c SupersetImporter-<version>-linux-x64.tar.gz.sha256
+```
 
 ## License
 
