@@ -165,11 +165,18 @@ Usage:
 2. Double-click `SupersetImporter.exe`.
 3. A console window with logs and the browser open at
    `http://127.0.0.1:8090/` (default login: `admin` / `admin`).
+   The server itself listens on all interfaces (`0.0.0.0`) by default, so the UI is
+   reachable on the local network at `http://<machine-IP>:8090/`.
 4. Closing the console window or pressing `Ctrl+C` stops the server.
 
 Portable mode specifics:
 
-- the server listens only on `127.0.0.1` (no firewall prompt and no network access);
+- the server listens on all interfaces (`0.0.0.0`) by default and is accessible from
+  the local network; Windows may ask for a firewall permission on first launch.
+  Restrict access to this computer only: `IMPORTER_BIND=127.0.0.1` or
+  `SupersetImporter.exe --server.address=127.0.0.1`;
+- change the login password (do not leave `admin`/`admin`) before exposing it to the
+  network, and use a reverse proxy with HTTPS if needed;
 - all data (`profiles.json`, H2, `uploads`, `logs`, `secret.key`,
   `remember.key`, `auth.hash`) is stored in the `data` folder next to
   `SupersetImporter.exe`, regardless of the working directory;
@@ -205,9 +212,12 @@ Usage:
 2. Run `./SupersetImporter/bin/SupersetImporter`.
 3. Open <http://127.0.0.1:8090/> (default login `admin`/`admin`;
    the browser opens automatically if a graphical session is available).
+   The server listens on all interfaces (`0.0.0.0`), so it is also available on the
+   local network at `http://<machine-IP>:8090/`; restrict it to loopback with
+   `IMPORTER_BIND=127.0.0.1`.
 
 Portable Linux mode specifics are the same as Windows: the server
-listens only on `127.0.0.1`, data (`profiles.json`, H2, `uploads`, `logs`,
+listens on all interfaces (`0.0.0.0`) by default, data (`profiles.json`, H2, `uploads`, `logs`,
 keys, `auth.hash`) lives in `data/` next to the `SupersetImporter` folder, logs
 are written to `data/logs/app.log`, the port changes via `--server.port=8091`,
 and automatic browser launch is disabled by `IMPORTER_OPEN_BROWSER=false`. Running
