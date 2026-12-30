@@ -94,6 +94,18 @@ try {
         throw "Expected launcher not found: $exePath"
     }
 
+    Set-Content -Path (Join-Path $appDir 'VERSION') -Value $version -Encoding ASCII
+
+    $updateScript = Join-Path $Root 'packaging\update.ps1'
+    $updateCmd = Join-Path $Root 'packaging\update.cmd'
+    foreach ($updateFile in @($updateScript, $updateCmd)) {
+        if (-not (Test-Path -LiteralPath $updateFile)) {
+            throw "Required updater file not found: $updateFile"
+        }
+    }
+    Copy-Item -LiteralPath $updateScript -Destination (Join-Path $appDir 'update.ps1') -Force
+    Copy-Item -LiteralPath $updateCmd -Destination (Join-Path $appDir 'update.cmd') -Force
+
     $zipPath = Join-Path $destDir "SupersetImporter-$version-windows-x64.zip"
     if (Test-Path $zipPath) {
         Remove-Item -Force $zipPath
