@@ -66,7 +66,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 4. For **each archive**, choose:
    - **endpoint** (what to overwrite): `Assets` (everything), `Dashboards only`, `Charts only`, `Datasets only`, `Database only`;
    - **entities** via checkboxes (dependencies are pulled in automatically: dashboard → its charts → datasets → database; unchecking an entity removes its dependents);
-   - options: for `Assets` — "leave database untouched (sparse)" and "bind datasets to target database"; for `Datasets` — `sync_columns` / `sync_metrics`.
+   - options: for `Assets` — "leave database untouched (sparse)", "bind datasets to target database", and the **"Dataset databases on target server"** block — choose an existing target database for each source database in the archive (plus optional `catalog`/`schema`); for `Datasets` — `sync_columns` / `sync_metrics`.
 5. Click "Import" — archives are queued (**sequentially**, one after another).
 
 ### Server comparison (color indication)
@@ -116,6 +116,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 - The archive must be a dashboard export (`dashboards/`, `charts/`, `datasets/`, `databases/`, `metadata.yaml`).
 - With "leave database untouched" enabled, the service removes `databases/` from the archive and sends `sparse=true`; datasets are bound to the existing server database **by UUID** — the database UUID on the target Superset must match the export.
 - If a dataset with the same UUID already exists on the target server but is bound to a different database (archive exported from another environment), Superset cannot move it between databases during import (`IntegrityError` → 500). With "bind datasets to target database" enabled, the service takes `database_uuid`/`catalog`/`schema` from the existing dataset on the server, rewrites them in the dataset YAML, and imports via `assets` + `sparse` (the archive database is not imported). If the option is disabled, the import stops beforehand with a clear error.
+- **Explicit database remap for datasets (including new ones).** In the "Dataset databases on target server" block you can choose an existing target database for each source database in the archive (and optionally set `catalog`/`schema`). The choice applies in `assets` mode to new and existing datasets: `database_uuid`/`catalog`/`schema` are rewritten in the YAML, the import automatically uses `sparse=true`, and `databases/` is excluded from the archive. An existing dataset cannot be moved to another database (the import fails fast — Superset does not support that). The chosen database is validated on the target server by UUID; the remap is written to the job log (`Подмена БД датасетов: ...`) and preserved for retry. The picker list exposes only `uuid`, name, and backend — never URIs or passwords.
 - The base URL can be entered without a scheme (`host:8088` → `http://` is prepended).
 - **About the container:** if Superset runs on the **same** machine as the importer container, `localhost` inside the container is the container itself. Use `host.docker.internal:8088` (added in `docker-compose.yml`). If Superset is on a **different** machine, just use its IP/domain.
 

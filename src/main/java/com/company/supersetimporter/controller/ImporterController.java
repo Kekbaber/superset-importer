@@ -98,6 +98,23 @@ public class ImporterController {
         return archiveService.storeAndPreview(files);
     }
 
+    @PostMapping("/api/superset/databases")
+    public List<Map<String, String>> targetDatabases(@RequestBody CompareRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        String baseUrl = req.baseUrl == null ? "" : req.baseUrl.trim();
+        String username = req.username == null ? "" : req.username;
+        if (baseUrl.isBlank()) {
+            throw new IllegalArgumentException("base URL is required");
+        }
+        if (username.isBlank()) {
+            throw new IllegalArgumentException("username is required");
+        }
+        String password = resolvePassword(req.password, req.profile, baseUrl, username);
+        return compareService.listDatabases(baseUrl, username, password);
+    }
+
     @PostMapping("/api/archives/compare")
     public Map<String, Object> compare(@RequestBody CompareRequest req) {
         if (req == null) {
@@ -253,9 +270,12 @@ public class ImporterController {
                 Map<String, ArchiveService.DatasetTarget> targetMap =
                         remaps.getOrDefault(spec.uploadId, Map.of());
                 boolean remapApplied = "assets".equals(endpoint) && !targetMap.isEmpty();
+                boolean dbOverrideRequested = "assets".equals(endpoint)
+                        && spec.dbOverrides != null && !spec.dbOverrides.isEmpty();
                 // Re-attaching datasets to an existing target DB requires sparse import
                 // (the archive's own database config must not be imported).
-                boolean removeDb = "assets".equals(endpoint) && (spec.removeDb || remapApplied);
+                boolean removeDb = "assets".equals(endpoint)
+                        && (spec.removeDb || remapApplied || dbOverrideRequested);
                 boolean syncColumns = "dataset".equals(endpoint) && spec.syncColumns;
                 boolean syncMetrics = "dataset".equals(endpoint) && spec.syncMetrics;
 
@@ -269,15 +289,18 @@ public class ImporterController {
                 createdDirs.add(jobArchive.dir());
                 archiveService.storeSourceArchive(jobArchive.dir(), sourceZip);
                 String targetName = archiveService.targetName(jobArchive.zipFile());
+                String dbOverridesJson = dbOverrideRequested
+                        ? mapper.writeValueAsString(spec.dbOverrides) : null;
                 prepared.add(new PreparedJob(jobId, jobArchive.dir(), fileName, targetName,
                         endpoint, removeDb, syncColumns, syncMetrics,
-                        mapper.writeValueAsString(spec.selection)));
+                        mapper.writeValueAsString(spec.selection), dbOverridesJson));
             }
 
             for (PreparedJob p : prepared) {
                 queue.submit(p.jobId(), p.jobDir().toString(), p.fileName(), p.targetName(),
                         baseUrl, username, effectivePassword, p.endpoint(),
-                        p.removeDb(), p.syncColumns(), p.syncMetrics(), p.selectionJson());
+                        p.removeDb(), p.syncColumns(), p.syncMetrics(), p.selectionJson(),
+                        p.dbOverridesJson());
                 jobIds.add(p.jobId());
             }
         } catch (Exception e) {
@@ -293,7 +316,7 @@ public class ImporterController {
 
     private record PreparedJob(String jobId, Path jobDir, String fileName, String targetName,
                                String endpoint, boolean removeDb, boolean syncColumns,
-                               boolean syncMetrics, String selectionJson) {
+                               boolean syncMetrics, String selectionJson, String dbOverridesJson) {
     }
 
     private void deleteJobDir(Path dir) {

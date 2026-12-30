@@ -20,6 +20,7 @@ public class Job {
     private boolean syncColumns;
     private boolean syncMetrics;
     private String selectionJson;
+    private String dbOverridesJson;
     private volatile String error;
     private String createdAt;
     private volatile String startedAt;
@@ -130,6 +131,15 @@ public class Job {
 
     public void setSelectionJson(String selectionJson) {
         this.selectionJson = selectionJson;
+    }
+
+    @JsonIgnore
+    public String getDbOverridesJson() {
+        return dbOverridesJson;
+    }
+
+    public void setDbOverridesJson(String dbOverridesJson) {
+        this.dbOverridesJson = dbOverridesJson;
     }
 
     public String getError() {

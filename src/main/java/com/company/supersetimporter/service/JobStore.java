@@ -71,6 +71,7 @@ public class JobStore {
                         sync_columns INTEGER DEFAULT 0,
                         sync_metrics INTEGER DEFAULT 0,
                         selection CLOB,
+                        db_overrides CLOB,
                         error VARCHAR(2000),
                         log CLOB,
                         created_at VARCHAR(32),
@@ -86,6 +87,7 @@ public class JobStore {
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_columns INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_metrics INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection CLOB",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS db_overrides CLOB",
                     "ALTER TABLE jobs ALTER COLUMN password SET DATA TYPE VARCHAR(2048)"
             }) {
                 try {
@@ -104,8 +106,8 @@ public class JobStore {
                 MERGE INTO jobs
                     (id, status, base_url, username, password, remove_db, archive_dir,
                      file_name, target_name, endpoint, sync_columns, sync_metrics, selection,
-                     error, log, created_at, started_at, finished_at)
-                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     db_overrides, error, log, created_at, started_at, finished_at)
+                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, job);
@@ -133,11 +135,12 @@ public class JobStore {
         ps.setInt(11, job.isSyncColumns() ? 1 : 0);
         ps.setInt(12, job.isSyncMetrics() ? 1 : 0);
         ps.setString(13, job.getSelectionJson());
-        ps.setString(14, truncate(job.getError(), MAX_ERROR_LENGTH));
-        ps.setString(15, String.join("\n", job.getLog()));
-        ps.setString(16, truncate(job.getCreatedAt(), 32));
-        ps.setString(17, truncate(job.getStartedAt(), 32));
-        ps.setString(18, truncate(job.getFinishedAt(), 32));
+        ps.setString(14, job.getDbOverridesJson());
+        ps.setString(15, truncate(job.getError(), MAX_ERROR_LENGTH));
+        ps.setString(16, String.join("\n", job.getLog()));
+        ps.setString(17, truncate(job.getCreatedAt(), 32));
+        ps.setString(18, truncate(job.getStartedAt(), 32));
+        ps.setString(19, truncate(job.getFinishedAt(), 32));
     }
 
     public synchronized Job get(String id) {
@@ -193,6 +196,7 @@ public class JobStore {
         job.setSyncColumns(rs.getInt("sync_columns") == 1);
         job.setSyncMetrics(rs.getInt("sync_metrics") == 1);
         job.setSelectionJson(rs.getString("selection"));
+        job.setDbOverridesJson(rs.getString("db_overrides"));
         job.setError(rs.getString("error"));
         String log = rs.getString("log");
         if (log != null && !log.isEmpty()) {

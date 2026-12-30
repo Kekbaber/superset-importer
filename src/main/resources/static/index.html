@@ -85,6 +85,15 @@
         .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); align-items:center; margin-left:auto; }
         .legend span { display:inline-flex; align-items:center; gap:5px; }
         .legend .dot { margin-top:0; }
+        .db-map { border:1px dashed var(--border); border-radius:6px; padding:8px 10px; margin:0 0 10px 0; }
+        .db-map-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+        .db-map-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+        .db-map-row .db-source { font-size:13px; display:flex; flex-direction:column; min-width:150px; }
+        .db-map-row .db-source .sub { color:var(--muted); font-size:11px; }
+        .db-map-row select { max-width:330px; }
+        .db-map-row input[type=text] { width:150px; font-size:13px; padding:6px 8px; }
+        .db-map-row input[type=text]:disabled { background:#f4f6f9; color:var(--muted); }
+        .db-map .hint { margin-top:6px; }
     </style>
 </head>
 <body>
@@ -200,6 +209,10 @@
     let logLoading = false;
     let histMenuJob = null;
     let histMenuBtn = null;
+    let targetDbs = [];
+    let targetDbsAttemptedKey = '';
+    let targetDbsLoadedKey = '';
+    let targetDbsSeq = 0;
 
     const EP_LABELS = {
         assets: 'Assets (полная перезапись)',
@@ -597,6 +610,7 @@
             remapDb: true,
             syncColumns: false,
             syncMetrics: false,
+            dbOverrides: {},
             compareStatus: {},
             selection: { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() }
         };
@@ -712,6 +726,141 @@
         return short(item.uuid);
     }
 
+    function archiveSourceDbs(a) {
+        const byUuid = new Map();
+        (a.preview.databases || []).forEach(db => {
+            if (db && db.uuid) byUuid.set(db.uuid, {uuid: db.uuid, name: db.name || ''});
+        });
+        const used = new Set();
+        (a.preview.datasets || []).forEach(ds => {
+            if (ds.databaseUuid) {
+                used.add(ds.databaseUuid);
+                if (!byUuid.has(ds.databaseUuid)) {
+                    byUuid.set(ds.databaseUuid, {uuid: ds.databaseUuid, name: ''});
+                }
+            }
+        });
+        return [...used].map(uuid => byUuid.get(uuid));
+    }
+
+    function targetDbLabel(db) {
+        const name = db.name || db.uuid;
+        const backend = db.backend ? ' (' + db.backend + ')' : '';
+        return name + backend + ' · ' + short(db.uuid);
+    }
+
+    function targetDbOptions(a, sourceUuid) {
+        const ov = a.dbOverrides[sourceUuid];
+        const cur = (ov && ov.databaseUuid) || '';
+        let html = '<option value="">как в архиве (по UUID из архива)</option>';
+        targetDbs.forEach(db => {
+            html += `<option value="${esc(db.uuid)}"${db.uuid === cur ? ' selected' : ''}>${esc(targetDbLabel(db))}</option>`;
+        });
+        if (cur && !targetDbs.some(db => db.uuid === cur)) {
+            html += `<option value="${esc(cur)}" selected>${esc(cur)} (нет в списке)</option>`;
+        }
+        return html;
+    }
+
+    function dbMapHtml(a) {
+        const srcDbs = archiveSourceDbs(a);
+        if (a.endpoint !== 'assets' || !srcDbs.length) return '';
+        const rows = srcDbs.map(src => {
+            const ov = a.dbOverrides[src.uuid];
+            const hasTarget = !!(ov && ov.databaseUuid);
+            const disabled = hasTarget ? '' : ' disabled';
+            return `<div class="db-map-row" data-source-db="${esc(src.uuid)}">
+                <span class="db-source" title="${esc(src.uuid)}"><span>${esc(src.name || 'БД из архива')}</span>
+                <span class="sub">${short(src.uuid)}${src.name ? ' · <code>' + esc(src.uuid) + '</code>' : ''}</span></span>
+                <span>→</span>
+                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="Выберите существующую БД на целевом Superset">${targetDbOptions(a, src.uuid)}</select>
+                <input type="text" data-role="dbCatalog" data-source-db="${esc(src.uuid)}" placeholder="catalog (как в архиве)" value="${esc(ov && ov.catalog ? ov.catalog : '')}"${disabled}>
+                <input type="text" data-role="dbSchema" data-source-db="${esc(src.uuid)}" placeholder="schema (как в архиве)" value="${esc(ov && ov.schema ? ov.schema : '')}"${disabled}>
+            </div>`;
+        }).join('');
+        const listState = targetDbs.length
+            ? ''
+            : (targetDbsLoadedKey
+                ? '<div class="hint">Список БД цели пуст — проверьте права пользователя Superset.</div>'
+                : '<div class="hint">Список БД цели загрузится после указания профиля/логина и пароля.</div>');
+        return `<div class="db-map">
+            <div class="db-map-head"><span class="tree-title" style="margin:0">БД датасетов на целевом сервере</span>
+            <button type="button" class="mini" data-role="refreshDbs">Обновить список БД</button></div>
+            ${rows}
+            <div class="hint">Подмена привязывает датасеты к выбранной существующей БД цели без импорта БД из архива (sparse). Пусто — оставить UUID из архива. Catalog/schema необязательны — пустые оставляют значения из архива (или текущие значения датасета на сервере).</div>
+            ${listState}
+        </div>`;
+    }
+
+    function refreshTargetDbSelects() {
+        document.querySelectorAll('#archives .db-map-row').forEach(row => {
+            const card = row.closest('[data-upload]');
+            const a = archives.find(x => x.preview.uploadId === (card && card.dataset.upload));
+            if (!a) return;
+            const source = row.dataset.sourceDb;
+            const sel = row.querySelector('select[data-role="dbTarget"]');
+            if (sel) sel.innerHTML = targetDbOptions(a, source);
+            const ov = a.dbOverrides[source];
+            const disabled = !(ov && ov.databaseUuid);
+            row.querySelectorAll('input[data-role="dbCatalog"], input[data-role="dbSchema"]').forEach(inp => {
+                inp.disabled = disabled;
+            });
+        });
+    }
+
+    async function loadTargetDbs(force = false) {
+        const base = $('baseUrl').value.trim();
+        const user = $('username').value.trim();
+        const pass = $('password').value;
+        if (base === '' || user === '' || (pass === '' && activeProfile === '')) {
+            targetDbs = [];
+            targetDbsAttemptedKey = '';
+            targetDbsLoadedKey = '';
+            refreshTargetDbSelects();
+            return;
+        }
+        const key = [base, user, pass, activeProfile || ''].join('|');
+        if (!force && targetDbsAttemptedKey === key) return;
+        targetDbsAttemptedKey = key;
+        if (targetDbsLoadedKey !== key) {
+            targetDbs = [];
+            targetDbsLoadedKey = '';
+            refreshTargetDbSelects();
+        }
+        const seq = ++targetDbsSeq;
+        try {
+            const res = await api('/api/superset/databases', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    baseUrl: $('baseUrl').value,
+                    username: $('username').value,
+                    password: $('password').value,
+                    profile: activeProfile || null
+                })
+            });
+            if (seq !== targetDbsSeq) return;
+            if (!res.ok) {
+                targetDbs = [];
+                targetDbsLoadedKey = '';
+                appendLog('Не удалось загрузить список БД цели: ' + await errorText(res));
+                refreshTargetDbSelects();
+                return;
+            }
+            const list = await res.json();
+            if (seq !== targetDbsSeq) return;
+            targetDbs = Array.isArray(list) ? list : [];
+            targetDbsLoadedKey = key;
+            refreshTargetDbSelects();
+        } catch (e) {
+            if (seq !== targetDbsSeq) return;
+            targetDbs = [];
+            targetDbsLoadedKey = '';
+            appendLog('Ошибка загрузки списка БД цели: ' + e);
+            refreshTargetDbSelects();
+        }
+    }
+
     function esc(s) {
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -758,9 +907,10 @@
         const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
             `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
+        const overridesActive = Object.values(a.dbOverrides || {}).some(v => v && v.databaseUuid);
         let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
         if (a.endpoint === 'assets') {
-            opts += `<label class="check-inline"><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}> не трогать БД (sparse)</label>`;
+            opts += `<label class="check-inline"${overridesActive ? ' title="При выбранной подмене БД импорт всегда идёт в sparse-режиме"' : ''}><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}${overridesActive ? ' disabled' : ''}> не трогать БД (sparse)</label>`;
             opts += `<label class="check-inline" title="Если датасет с таким UUID уже есть на сервере в другой БД — привязать его к БД, catalog и schema целевого сервера"><input type="checkbox" data-role="remapDb"${a.remapDb ? ' checked' : ''}> привязать датасеты к БД цели</label>`;
         }
         if (a.endpoint === 'dataset') {
@@ -800,6 +950,7 @@
             </div>
             <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
             <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(EP_HINTS[a.endpoint] || '')}</div>
+            ${dbMapHtml(a)}
             <div class="tree">${groupsHtml}</div>
         `;
         return card;
@@ -859,6 +1010,11 @@
 
     // ---- archive events ----
     $('archives').addEventListener('click', e => {
+        const refreshBtn = e.target.closest('button[data-role="refreshDbs"]');
+        if (refreshBtn) {
+            loadTargetDbs(true);
+            return;
+        }
         const btn = e.target.closest('button[data-role="remove"]');
         if (!btn) return;
         const cardEl = btn.closest('[data-upload]');
@@ -887,6 +1043,33 @@
             scheduleCompare();
         } else if (role === 'remapDb') {
             a.remapDb = e.target.checked;
+            scheduleCompare();
+        } else if (role === 'dbTarget') {
+            const source = e.target.dataset.sourceDb;
+            const val = e.target.value;
+            if (!val) {
+                delete a.dbOverrides[source];
+            } else {
+                const prev = a.dbOverrides[source] || {};
+                a.dbOverrides[source] = {
+                    databaseUuid: val,
+                    catalog: prev.catalog || '',
+                    schema: prev.schema || ''
+                };
+                a.removeDb = true;
+                a.selection.databases.clear();
+                addDependencies(a);
+            }
+            if (a.endpoint === 'assets' && !val) addDependencies(a);
+            rerenderArchive(a);
+            scheduleCompare();
+        } else if (role === 'dbCatalog' || role === 'dbSchema') {
+            const source = e.target.dataset.sourceDb;
+            const ov = a.dbOverrides[source];
+            if (ov) {
+                if (role === 'dbCatalog') ov.catalog = e.target.value;
+                else ov.schema = e.target.value;
+            }
             scheduleCompare();
         } else if (role === 'syncColumns') {
             a.syncColumns = e.target.checked;
@@ -995,6 +1178,19 @@
     $('clearBtn').onclick = () => { archives = []; renderArchives(); resetCompare(); };
 
     // ---- import / compare payload ----
+    function dbOverridesPayload(a) {
+        const out = {};
+        Object.entries(a.dbOverrides || {}).forEach(([source, ov]) => {
+            if (!ov || !ov.databaseUuid) return;
+            out[source] = {
+                databaseUuid: ov.databaseUuid,
+                catalog: (ov.catalog || '').trim() || null,
+                schema: (ov.schema || '').trim() || null
+            };
+        });
+        return out;
+    }
+
     function archivesPayload() {
         return archives.map(a => ({
             uploadId: a.preview.uploadId,
@@ -1003,6 +1199,7 @@
             remapDb: a.endpoint === 'assets' ? a.remapDb : false,
             syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
             syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
+            dbOverrides: a.endpoint === 'assets' ? dbOverridesPayload(a) : {},
             selection: {
                 dashboards: [...a.selection.dashboards],
                 charts: [...a.selection.charts],
@@ -1031,6 +1228,7 @@
 
     async function runCompare() {
         if (compareAbort) { compareAbort.abort(); compareAbort = null; }
+        loadTargetDbs();
         if (!archives.length) { $('compareInfo').textContent = ''; return; }
         if (!hasCredentials()) {
             compareSeq++;
@@ -1108,6 +1306,21 @@
     $('importBtn').onclick = async () => {
         if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
         const target = $('baseUrl').value.trim() || '?';
+        const overrides = archives.filter(a => a.endpoint === 'assets'
+            && Object.keys(dbOverridesPayload(a)).length > 0);
+        if (overrides.length) {
+            const lines = [];
+            overrides.forEach(a => {
+                archiveSourceDbs(a).forEach(src => {
+                    const ov = a.dbOverrides[src.uuid];
+                    if (ov && ov.databaseUuid) {
+                        lines.push(`${src.name || short(src.uuid)} → ${short(ov.databaseUuid)}`);
+                    }
+                });
+            });
+            if (!confirm(`Внимание: выбрана подмена БД для датасетов (${lines.join('; ')}).\n`
+                    + 'Датасеты будут привязаны к выбранным существующим БД цели, БД из архива не импортируются (sparse).\nПродолжить?')) return;
+        }
         if (!confirm(`Импортировать архивов: ${archives.length} на ${target}? Существующие сущности будут перезаписаны.`)) return;
         const body = {
             baseUrl: $('baseUrl').value,

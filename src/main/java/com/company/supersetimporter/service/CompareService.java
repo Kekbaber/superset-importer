@@ -72,8 +72,11 @@ public class CompareService {
                     ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
                     SelectionResolver.Sets sets = SelectionResolver.resolve(
                             data.preview(), endpoint, removeDb, spec.selection);
+                    Map<String, ImportRequest.DatabaseOverride> dbOverrides =
+                            "assets".equals(endpoint) && spec.dbOverrides != null
+                                    ? spec.dbOverrides : Map.of();
                     results.addAll(compareSets(client, baseUrl, token, spec.uploadId, data, sets,
-                            spec.remapDb && "assets".equals(endpoint)));
+                            spec.remapDb && "assets".equals(endpoint), dbOverrides));
                 }
                 return results;
             } catch (IllegalArgumentException e) {
@@ -87,14 +90,56 @@ public class CompareService {
         }
     }
 
+    /** List target Superset databases (uuid/name/backend only) for the UI picker. */
+    public List<Map<String, String>> listDatabases(String baseUrl, String username, String password) {
+        acquireCompareSlot();
+        try {
+            try {
+                SupersetClient client = newClient();
+                String token = client.login(baseUrl, username, password);
+                return client.listDatabases(baseUrl, token);
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("database list failed: "
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            }
+        } finally {
+            compareSlots.release();
+        }
+    }
+
+    private record ServerDataset(String databaseUuid, String catalog, String schema) {
+    }
+
+    static ImportRequest.DatabaseOverride databaseOverrideFor(
+            Map<String, ImportRequest.DatabaseOverride> overrides, Map<String, Object> archive) {
+        if (overrides == null || overrides.isEmpty() || archive == null) {
+            return null;
+        }
+        Object raw = archive.get("database_uuid");
+        if (raw == null) {
+            return null;
+        }
+        String sourceDb = String.valueOf(raw).trim();
+        if (sourceDb.isEmpty()) {
+            return null;
+        }
+        return overrides.get(sourceDb);
+    }
+
     /**
-     * Resolve which archive datasets already exist on the target server in a
-     * different database. Superset's assets import cannot move an existing dataset
-     * to another DB (it tries to insert the same UUID and fails), so such datasets
-     * are re-attached to the target's database/catalog/schema before import.
+     * Resolve which datasets need their database/catalog/schema rewritten before
+     * import. Handles both:
+     * <ul>
+     *   <li>explicit user-chosen database overrides for any selected dataset (new or
+     *       existing), keyed by the archive's source database UUID;</li>
+     *   <li>legacy auto-remap of existing datasets that already live in another DB
+     *       on the target server (Superset cannot move an existing dataset).</li>
+     * </ul>
      *
      * @return uploadId -> (datasetUuid -> target DB/catalog/schema); only datasets
-     *         that actually change database are included
+     *         that actually change are included
      */
     public Map<String, Map<String, ArchiveService.DatasetTarget>> resolveDatasetRemaps(
             String baseUrl, String username, String password, List<ImportRequest.ArchiveSpec> specs) {
@@ -106,71 +151,104 @@ public class CompareService {
         try {
             try {
                 SupersetClient client = newClient();
-            String token = client.login(baseUrl, username, password);
-            Map<String, ArchiveService.DatasetTarget> cache = new LinkedHashMap<>();
-            Set<String> missing = new HashSet<>();
-            for (ImportRequest.ArchiveSpec spec : specs) {
-                if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
-                    continue;
-                }
-                String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
-                if (!"assets".equals(endpoint)) {
-                    continue;
-                }
-                boolean removeDb = spec.removeDb;
-                ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
-                SelectionResolver.Sets sets = SelectionResolver.resolve(
-                        data.preview(), endpoint, removeDb, spec.selection);
-                Map<String, ArchiveService.DatasetTarget> remap = new LinkedHashMap<>();
-                for (String uuid : sets.datasets()) {
-                    Map<String, Object> archive = data.datasets().get(uuid);
-                    String archiveDb = archive != null && archive.get("database_uuid") != null
-                            ? String.valueOf(archive.get("database_uuid")) : "";
-                    String cacheKey = uuid + "|" + archiveDb;
-                    ArchiveService.DatasetTarget target;
-                    if (cache.containsKey(cacheKey)) {
-                        target = cache.get(cacheKey);
-                    } else if (missing.contains(uuid)) {
-                        target = null;
-                    } else {
-                        target = null;
-                        Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
-                        if (id == null) {
-                            missing.add(uuid);
+                String token = client.login(baseUrl, username, password);
+                Map<String, ServerDataset> serverCache = new LinkedHashMap<>();
+                for (ImportRequest.ArchiveSpec spec : specs) {
+                    if (spec == null || spec.uploadId == null || spec.uploadId.isBlank()) {
+                        continue;
+                    }
+                    String endpoint = spec.endpoint == null ? "assets" : spec.endpoint;
+                    if (!"assets".equals(endpoint)) {
+                        continue;
+                    }
+                    boolean removeDb = spec.removeDb;
+                    Map<String, ImportRequest.DatabaseOverride> overrides =
+                            spec.dbOverrides == null ? Map.of() : spec.dbOverrides;
+                    ArchiveService.ArchiveData data = archiveService.analyze(spec.uploadId);
+                    SelectionResolver.Sets sets = SelectionResolver.resolve(
+                            data.preview(), endpoint, removeDb, spec.selection);
+                    Map<String, ArchiveService.DatasetTarget> remap = new LinkedHashMap<>();
+                    for (String uuid : sets.datasets()) {
+                        Map<String, Object> archive = data.datasets().get(uuid);
+                        String archiveDb = archive != null && archive.get("database_uuid") != null
+                                ? String.valueOf(archive.get("database_uuid")).trim() : "";
+                        String archiveCatalog = archive == null ? null : textValue(archive.get("catalog"));
+                        String archiveSchema = archive == null ? null : textValue(archive.get("schema"));
+
+                        ServerDataset srv;
+                        if (serverCache.containsKey(uuid)) {
+                            srv = serverCache.get(uuid);
                         } else {
-                            JsonNode srv = client.getById(baseUrl, token, "dataset", id);
-                            String serverDb = srv == null ? null
-                                    : resolveDatasetDatabaseUuid(client, baseUrl, token, srv);
-                            if (srv != null && datasetInDifferentDatabase(archive, serverDb)) {
-                                target = new ArchiveService.DatasetTarget(serverDb,
-                                        text(srv, "catalog"), text(srv, "schema"));
+                            Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
+                            JsonNode node = id == null ? null
+                                    : client.getById(baseUrl, token, "dataset", id);
+                            srv = node == null ? null : new ServerDataset(
+                                    resolveDatasetDatabaseUuid(client, baseUrl, token, node),
+                                    text(node, "catalog"), text(node, "schema"));
+                            serverCache.put(uuid, srv);
+                        }
+
+                        ImportRequest.DatabaseOverride explicit =
+                                databaseOverrideFor(overrides, archive);
+                        ArchiveService.DatasetTarget target = null;
+                        if (explicit != null) {
+                            String targetDb = trimToNull(explicit.databaseUuid);
+                            if (targetDb == null) {
+                                throw new IllegalArgumentException("database override for source database "
+                                        + archiveDb + " has no target database UUID (dataset " + uuid + ")");
                             }
-                            cache.put(cacheKey, target);
+                            if (client.findIdByUuid(baseUrl, token, "database", targetDb) == null) {
+                                throw new IllegalArgumentException("target server has no database with UUID "
+                                        + targetDb + " selected for source database " + archiveDb
+                                        + " (dataset " + uuid + ")");
+                            }
+                            if (srv != null && srv.databaseUuid() != null
+                                    && !srv.databaseUuid().isBlank()
+                                    && !srv.databaseUuid().equalsIgnoreCase(targetDb)) {
+                                throw new IllegalArgumentException("dataset " + uuid
+                                        + " already exists on the target server in database "
+                                        + srv.databaseUuid()
+                                        + "; moving an existing dataset to another database is not supported"
+                                        + " by Superset import");
+                            }
+                            String catalog;
+                            String schema;
+                            if (srv != null) {
+                                catalog = explicit.catalog != null ? explicit.catalog : srv.catalog();
+                                schema = explicit.schema != null ? explicit.schema : srv.schema();
+                            } else {
+                                catalog = explicit.catalog != null ? explicit.catalog : archiveCatalog;
+                                schema = explicit.schema != null ? explicit.schema : archiveSchema;
+                            }
+                            if (!sameDb(targetDb, archiveDb)
+                                    || !sameText(catalog, archiveCatalog)
+                                    || !sameText(schema, archiveSchema)) {
+                                target = new ArchiveService.DatasetTarget(targetDb, catalog, schema);
+                            }
+                        } else if (srv != null && datasetInDifferentDatabase(archive, srv.databaseUuid())) {
+                            if (!spec.remapDb) {
+                                throw new IllegalArgumentException("dataset " + uuid
+                                        + " already exists on the target server in another database ("
+                                        + srv.databaseUuid() + "); "
+                                        + "enable dataset remap to the target database");
+                            }
+                            target = new ArchiveService.DatasetTarget(srv.databaseUuid(),
+                                    srv.catalog(), srv.schema());
+                        } else if (removeDb && explicit == null) {
+                            // sparse import: the database referenced by the dataset must already exist
+                            if (archiveDb != null && !archiveDb.isBlank()
+                                    && client.findIdByUuid(baseUrl, token, "database", archiveDb) == null) {
+                                throw new IllegalArgumentException("target server has no database with UUID "
+                                        + archiveDb + " required by dataset " + uuid
+                                        + " (enable database import or fix the archive)");
+                            }
                         }
-                    }
-                    if (target != null) {
-                        if (spec.remapDb) {
+                        if (target != null) {
                             remap.put(uuid, target);
-                        } else {
-                            throw new IllegalArgumentException("dataset " + uuid
-                                    + " already exists on the target server in another database ("
-                                    + target.databaseUuid() + "); "
-                                    + "enable dataset remap to the target database");
-                        }
-                    } else if (removeDb) {
-                        // sparse import: the database referenced by the dataset must already exist
-                        String dbUuid = archive != null && archive.get("database_uuid") != null
-                                ? String.valueOf(archive.get("database_uuid")) : null;
-                        if (dbUuid != null && !dbUuid.isBlank()
-                                && client.findIdByUuid(baseUrl, token, "database", dbUuid) == null) {
-                            throw new IllegalArgumentException("target server has no database with UUID "
-                                    + dbUuid + " required by dataset " + uuid
-                                    + " (enable database import or fix the archive)");
                         }
                     }
+                    result.put(spec.uploadId, remap);
                 }
-                result.put(spec.uploadId, remap);
-            }
             } catch (IllegalArgumentException e) {
                 throw e;
             } catch (Exception e) {
@@ -181,6 +259,28 @@ public class CompareService {
         } finally {
             compareSlots.release();
         }
+    }
+
+    private static String textValue(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
+    private static String trimToNull(String s) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private static boolean sameDb(String a, String b) {
+        String x = a == null ? "" : a.trim();
+        String y = b == null ? "" : b.trim();
+        return x.equalsIgnoreCase(y);
+    }
+
+    private static boolean sameText(String a, String b) {
+        return normStr(a).equals(normStr(b));
     }
 
     private static String resolveDatasetDatabaseUuid(SupersetClient client, String baseUrl, String token,
@@ -229,6 +329,24 @@ public class CompareService {
         return copy;
     }
 
+    static Map<String, Object> applyExplicitDatabaseOverride(Map<String, Object> archive,
+                                                             ImportRequest.DatabaseOverride override,
+                                                             JsonNode srv) {
+        Map<String, Object> copy = new LinkedHashMap<>(archive);
+        copy.put("database_uuid", override.databaseUuid == null ? null : override.databaseUuid.trim());
+        if (override.catalog != null) {
+            copy.put("catalog", override.catalog);
+        } else if (srv != null) {
+            copy.put("catalog", text(srv, "catalog"));
+        }
+        if (override.schema != null) {
+            copy.put("schema", override.schema);
+        } else if (srv != null) {
+            copy.put("schema", text(srv, "schema"));
+        }
+        return copy;
+    }
+
     /**
      * Compare entities contained in an already filtered ZIP (used for logging
      * before import). Only the entities affected by the endpoint are compared.
@@ -264,12 +382,13 @@ public class CompareService {
             }
         }
         return compareSets(client, baseUrl, token, "", data,
-                new SelectionResolver.Sets(dash, charts, datasets, dbs), false);
+                new SelectionResolver.Sets(dash, charts, datasets, dbs), false, Map.of());
     }
 
     private List<Map<String, Object>> compareSets(SupersetClient client, String baseUrl, String token,
                                                   String uploadId, ArchiveService.ArchiveData data,
-                                                  SelectionResolver.Sets sets, boolean remapDb) {
+                                                  SelectionResolver.Sets sets, boolean remapDb,
+                                                  Map<String, ImportRequest.DatabaseOverride> dbOverrides) {
         try {
             ArchivePreview p = data.preview();
             List<Map<String, Object>> results = new ArrayList<>();
@@ -323,6 +442,17 @@ public class CompareService {
             // datasets
             for (String uuid : sets.datasets()) {
                 Map<String, Object> archive = data.datasets().get(uuid);
+                ImportRequest.DatabaseOverride explicit = databaseOverrideFor(dbOverrides, archive);
+                String explicitTargetDb = explicit == null ? null : trimToNull(explicit.databaseUuid);
+                if (explicit != null) {
+                    if (explicitTargetDb == null) {
+                        throw new IllegalArgumentException("database override has no target database UUID");
+                    }
+                    if (client.findIdByUuid(baseUrl, token, "database", explicitTargetDb) == null) {
+                        throw new IllegalArgumentException("target server has no database with UUID "
+                                + explicitTargetDb + " selected for dataset " + uuid);
+                    }
+                }
                 Long id = client.findIdByUuid(baseUrl, token, "dataset", uuid);
                 String status;
                 List<String> details = new ArrayList<>();
@@ -336,11 +466,13 @@ public class CompareService {
                     } else {
                         String serverDb = resolveDatasetDatabaseUuid(client, baseUrl, token, srv);
                         Map<String, Object> effective = archive;
-                        if (remapDb && datasetInDifferentDatabase(archive, serverDb)) {
+                        if (explicit != null) {
+                            effective = applyExplicitDatabaseOverride(archive, explicit, srv);
+                        } else if (remapDb && datasetInDifferentDatabase(archive, serverDb)) {
                             effective = remapArchiveDataset(archive, srv, serverDb);
                         }
                         details = datasetChangedFields(effective, srv);
-                        if (!remapDb && datasetInDifferentDatabase(archive, serverDb)
+                        if (explicit == null && !remapDb && datasetInDifferentDatabase(archive, serverDb)
                                 && !details.contains("database")) {
                             details.add("database");
                         }

@@ -1,6 +1,8 @@
 package com.company.supersetimporter.service;
 
 import com.company.supersetimporter.model.Job;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,6 +38,7 @@ public class ImportQueueService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ImportQueueService.class);
     private static final int MAX_LOG_LINE_LENGTH = 4000;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final JobStore store;
     private final CompareService compareService;
@@ -79,6 +82,14 @@ public class ImportQueueService {
                          String username, String password,
                          String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
                          String selectionJson) {
+        return submit(id, archiveDir, fileName, targetName, baseUrl, username, password,
+                endpoint, removeDb, syncColumns, syncMetrics, selectionJson, null);
+    }
+
+    public String submit(String id, String archiveDir, String fileName, String targetName, String baseUrl,
+                         String username, String password,
+                         String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
+                         String selectionJson, String dbOverridesJson) {
         Job job = new Job();
         job.setId(id);
         job.setStatus("QUEUED");
@@ -93,6 +104,7 @@ public class ImportQueueService {
         job.setSyncColumns(syncColumns);
         job.setSyncMetrics(syncMetrics);
         job.setSelectionJson(selectionJson);
+        job.setDbOverridesJson(dbOverridesJson);
         job.setCreatedAt(JobStore.now());
         store.insert(job);
 
@@ -152,6 +164,7 @@ public class ImportQueueService {
         job.setSyncColumns(old.isSyncColumns());
         job.setSyncMetrics(old.isSyncMetrics());
         job.setSelectionJson(old.getSelectionJson());
+        job.setDbOverridesJson(old.getDbOverridesJson());
         job.setCreatedAt(JobStore.now());
         store.insert(job);
 
@@ -183,6 +196,7 @@ public class ImportQueueService {
             if (job.getTargetName() != null && !job.getTargetName().isBlank()) {
                 log(job, "Объект: " + job.getTargetName());
             }
+            logDbOverrides(job);
 
             for (Path f : files) {
                 logImportPlan(job, client, job.getBaseUrl(), token, f, endpoint);
@@ -442,6 +456,38 @@ public class ImportQueueService {
         } catch (Exception e) {
             log(job, "WARN: сравнение перед импортом не выполнено: " + message(e));
         }
+    }
+
+    private void logDbOverrides(Job job) {
+        String json = job.getDbOverridesJson();
+        if (json == null || json.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(json);
+            if (root != null && root.isObject()) {
+                root.fields().forEachRemaining(entry -> {
+                    JsonNode value = entry.getValue();
+                    String target = value != null && value.hasNonNull("databaseUuid")
+                            ? value.get("databaseUuid").asText() : "?";
+                    String catalog = value != null && value.hasNonNull("catalog")
+                            ? value.get("catalog").asText() : null;
+                    String schema = value != null && value.hasNonNull("schema")
+                            ? value.get("schema").asText() : null;
+                    String suffix = "";
+                    if ((catalog != null && !catalog.isBlank())
+                            || (schema != null && !schema.isBlank())) {
+                        suffix = " (catalog=" + (catalog == null ? "" : catalog)
+                                + ", schema=" + (schema == null ? "" : schema) + ")";
+                    }
+                    log(job, "Подмена БД датасетов: " + entry.getKey() + " -> " + target + suffix);
+                });
+                return;
+            }
+        } catch (Exception ignored) {
+            // fall through to raw log line
+        }
+        log(job, "Подмена БД датасетов: " + json);
     }
 
     private static String endpointDescription(String endpoint) {

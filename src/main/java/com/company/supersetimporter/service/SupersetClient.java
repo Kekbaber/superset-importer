@@ -13,6 +13,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -344,6 +348,37 @@ public class SupersetClient {
     public JsonNode getByUuid(String baseUrl, String token, String resource, String uuid) throws Exception {
         JsonNode root = getJson(baseUrl, token, "/api/v1/" + resource + "/" + uuid, true);
         return root == null ? null : unwrap(root);
+    }
+
+    /**
+     * Lightweight list of databases visible to the Superset user, for the UI's
+     * target-database picker. Only uuid/name/backend are returned so connection
+     * URIs and secrets never reach the browser.
+     */
+    public List<Map<String, String>> listDatabases(String baseUrl, String token) throws Exception {
+        String q = "(page_size:1000,order_column:database_name,order_direction:asc)";
+        String path = "/api/v1/database/?q="
+                + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
+        JsonNode root = getJson(baseUrl, token, path, false);
+        List<Map<String, String>> result = new ArrayList<>();
+        JsonNode list = root == null ? null : root.path("result");
+        if (list != null && list.isArray()) {
+            for (JsonNode db : list) {
+                if (db == null || !db.hasNonNull("uuid")) {
+                    continue;
+                }
+                Map<String, String> item = new LinkedHashMap<>();
+                item.put("uuid", db.get("uuid").asText());
+                String name = db.hasNonNull("database_name") ? db.get("database_name").asText()
+                        : (db.hasNonNull("name") ? db.get("name").asText() : "");
+                item.put("name", name);
+                item.put("backend", db.hasNonNull("backend") ? db.get("backend").asText() : "");
+                result.add(item);
+            }
+        }
+        result.sort(Comparator.comparing(
+                m -> m.getOrDefault("name", "").toLowerCase(java.util.Locale.ROOT)));
+        return result;
     }
 
     private static String base(String baseUrl) {

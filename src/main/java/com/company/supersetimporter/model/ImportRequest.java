@@ -1,7 +1,9 @@
 package com.company.supersetimporter.model;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** JSON request body for {@code POST /api/import}. */
 public class ImportRequest {
@@ -20,7 +22,23 @@ public class ImportRequest {
         public boolean remapDb = true;
         public boolean syncColumns;
         public boolean syncMetrics;
+        /**
+         * Explicit user-chosen database remap for assets import, keyed by the archive's
+         * source database UUID. Datasets referencing that source DB are re-attached to
+         * the chosen existing database on the target server (sparse import; the source
+         * database definition is not imported).
+         */
+        public Map<String, DatabaseOverride> dbOverrides = new LinkedHashMap<>();
         public Selection selection = new Selection();
+    }
+
+    /** Target database/catalog/schema for datasets from one archive database. */
+    public static class DatabaseOverride {
+        public String databaseUuid;
+        /** Optional catalog override; blank/null keeps the archive/default value. */
+        public String catalog;
+        /** Optional schema override; blank/null keeps the archive/default value. */
+        public String schema;
     }
 
     public static class Selection {
