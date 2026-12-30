@@ -26,11 +26,26 @@
 
 ## Запуск
 
+Готовый образ публикуется в GHCR: `ghcr.io/kekbaber/superset-importer` (теги `latest`, `<версия>` и `sha-<short>`). `docker-compose.yml` по умолчанию использует его:
+
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 Открыть в браузере: <http://localhost:8090>
+
+Чтобы зафиксировать конкретную версию образа, задайте `IMPORTER_VERSION` в `.env` (по умолчанию `latest`):
+
+```bash
+# .env
+IMPORTER_VERSION=1.9.1
+```
+
+Локальная сборка из исходников по-прежнему поддерживается:
+
+```bash
+docker compose up -d --build
+```
 
 Порт по умолчанию проброшен на все интерфейсы (`0.0.0.0:8090:8090`), поэтому сервис доступен в локальной сети по `http://<IP-машины>:8090`. Чтобы слушать только localhost, задайте `IMPORTER_BIND=127.0.0.1` (в `.env` или при запуске).
 
@@ -42,7 +57,45 @@ IMPORTER_USERNAME=admin
 IMPORTER_PASSWORD=свой-надёжный-пароль
 ```
 
+### Обновление контейнера
+
+Обновление выполняется **на хосте** (в каталоге с `docker-compose.yml`), а не внутри контейнера. Вручную:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Образ можно обновить и скриптами из каталога `scripts/` (для Linux/macOS — `update-docker.sh`, для Windows PowerShell — `update-docker.ps1`). Скрипт сам определит текущую версию по метке образа или `IMPORTER_VERSION`, проверит последний релиз в GitHub Releases (`Kekbaber/superset-importer`), сделает backup `./data` в `backups/`, обновит `.env`, выполнит `docker compose pull` и `up -d`, дождётся статуса `healthy`/ответа HTTP, а при ошибке откатится на предыдущую версию. Данные в `./data` не удаляются.
+
+```bash
+./scripts/update-docker.sh --check            # только проверить доступную версию
+./scripts/update-docker.sh                    # обновить до последнего релиза (с backup)
+./scripts/update-docker.sh --version 1.9.1    # конкретная версия
+./scripts/update-docker.sh --no-backup        # без backup ./data
+```
+
+```powershell
+.\scripts\update-docker.ps1 -Check
+.\scripts\update-docker.ps1
+.\scripts\update-docker.ps1 -Version 1.9.1
+.\scripts\update-docker.ps1 -NoBackup
+```
+
+Перед обновлением **убедитесь, что нет активных импортов** (контейнер перезапускается, и запущенная задача может прерваться). Backup `./data` включён по умолчанию; его можно отключить флагом `--no-backup` / `-NoBackup`, но лучше сохранить копию `profiles.json`, `secret.key` и истории. Для обращения к GitHub API можно опционально задать `GITHUB_TOKEN`.
+
 ### Без docker-compose
+
+Образ из GHCR:
+
+```bash
+docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
+  -e IMPORTER_USERNAME=admin -e IMPORTER_PASSWORD=пароль \
+  --add-host=host.docker.internal:host-gateway \
+  ghcr.io/kekbaber/superset-importer:latest
+```
+
+Или локальная сборка:
 
 ```bash
 docker build -t superset-importer .

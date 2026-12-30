@@ -1,6 +1,7 @@
 /examples
 /target
 /data
+/backups
 /.idea
 /.vscode
 *.log
