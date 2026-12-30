@@ -109,6 +109,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 - In the archive card below the endpoint selector, a hint explains what the selected mode overwrites.
 - Next to the version in the header there is a **"What's changed"** button — it opens the application changelog from `src/main/resources/changelog.json` (shows the current version and changes by release). Add a new entry there when preparing a release.
 - Uploaded archives are stored in `./data/uploads/{jobId}/`, logs in `./data/logs/job-{id}.log`, history in `./data/importer.mv.db` (H2).
+- The `data` folder can be moved to another path or computer as a whole: old job archives are resolved by `{jobId}` inside the current `uploads` folder, so downloading the sent ZIP/original and retrying keep working.
 - Auto-cleanup of old archives/logs: `IMPORTER_RETENTION_JOBS` (how many latest jobs to keep, default 50) and `IMPORTER_RETENTION_DAYS` (30). Set via `-e` or `environment` in compose.
 
 ## Notes

@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -122,8 +123,8 @@ public class ImportQueueService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "job is still active (" + old.getStatus() + ")");
         }
-        Path dir = Path.of(old.getArchiveDir() == null ? "" : old.getArchiveDir());
-        if (!Files.isDirectory(dir)) {
+        Path dir = jobDir(old);
+        if (dir == null || !Files.isDirectory(dir)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "archives are not available");
         }
 
@@ -301,16 +302,59 @@ public class ImportQueueService {
         return job;
     }
 
+    /**
+     * Resolve the archive folder of a job against the current uploads directory.
+     * Job folders are named after the job UUID, so after the data directory is
+     * moved to another path/computer the old absolute path from H2 may no longer
+     * exist; in that case fall back to {@code uploadsDir/<jobId>}. Paths outside
+     * the current uploads directory are never trusted.
+     */
     private Path jobDir(Job job) {
+        if (job == null) {
+            return null;
+        }
+        // Primary: folder named after the job id inside the current uploads dir.
+        Path byId = jobDirById(job.getId());
+        if (byId != null && Files.isDirectory(byId)) {
+            return byId;
+        }
+        // Backwards compatibility: stored path, but only if it is still inside
+        // the current uploads dir (prevents reading arbitrary paths from an old DB).
+        Path stored = storedArchiveDir(job);
+        if (stored != null && isWithinUploads(stored) && Files.isDirectory(stored)) {
+            return stored;
+        }
+        return null;
+    }
+
+    private Path storedArchiveDir(Job job) {
         String archiveDir = job.getArchiveDir();
         if (archiveDir == null || archiveDir.isBlank()) {
             return null;
         }
-        Path dir = Path.of(archiveDir).toAbsolutePath().normalize();
-        if (!dir.startsWith(uploadsDir)) {
+        try {
+            return Path.of(archiveDir).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
             return null;
         }
-        return dir;
+    }
+
+    private Path jobDirById(String jobId) {
+        if (jobId == null || jobId.isBlank()) {
+            return null;
+        }
+        try {
+            Path dir = uploadsDir.resolve(jobId).toAbsolutePath().normalize();
+            return isWithinUploads(dir) ? dir : null;
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    private boolean isWithinUploads(Path dir) {
+        return dir != null
+                && dir.toAbsolutePath().normalize().startsWith(uploadsDir)
+                && !dir.toAbsolutePath().normalize().equals(uploadsDir);
     }
 
     private static Path findTopLevelZip(Path dir) {
@@ -395,11 +439,19 @@ public class ImportQueueService {
     }
 
     private List<Path> requireZips(Job job) {
-        String archiveDir = job.getArchiveDir();
-        if (archiveDir == null || archiveDir.isBlank()) {
-            throw new IllegalStateException("job archive folder is not set");
+        Path dir = jobDir(job);
+        if (dir == null && active.containsKey(job.getId())) {
+            // A freshly submitted job may point to a folder outside uploadsDir in
+            // tests/embedded usage; keep supporting that for the live queue only.
+            dir = storedArchiveDir(job);
         }
-        Path dir = Path.of(archiveDir);
+        if (dir == null) {
+            String archiveDir = job.getArchiveDir();
+            if (archiveDir == null || archiveDir.isBlank()) {
+                throw new IllegalStateException("job archive folder is not set");
+            }
+            throw new IllegalStateException("job archive folder not found: " + archiveDir);
+        }
         if (!Files.isDirectory(dir)) {
             throw new IllegalStateException("job archive folder not found: " + dir);
         }
@@ -522,23 +574,32 @@ public class ImportQueueService {
     private void cleanup() {
         try {
             List<Job> jobs = store.list(10000);
-            Set<String> usedDirs = new HashSet<>();
+            Set<Path> usedDirs = new HashSet<>();
             for (int i = 0; i < jobs.size(); i++) {
                 Job j = jobs.get(i);
-                if (j.getArchiveDir() != null) {
-                    usedDirs.add(Path.of(j.getArchiveDir()).toAbsolutePath().normalize().toString());
+                Path byId = jobDirById(j.getId());
+                if (byId != null) {
+                    // Protect the portable folder name even if the stored old path differs.
+                    usedDirs.add(byId);
+                }
+                Path dir = jobDir(j);
+                if (dir != null && isWithinUploads(dir)) {
+                    usedDirs.add(dir);
                 }
                 boolean tooMany = i >= retentionJobs;
                 boolean tooOld = olderThanDays(j, retentionDays);
                 if (tooMany || tooOld) {
-                    deleteDir(Path.of(j.getArchiveDir() == null ? "" : j.getArchiveDir()));
+                    // Only ever delete folders inside the current uploads dir.
+                    if (dir != null && isWithinUploads(dir)) {
+                        deleteDir(dir);
+                    }
                     deleteFile(logsDir.resolve("job-" + j.getId() + ".log"));
                 }
             }
             // Remove orphan upload dirs (previewed but never turned into a job).
             try (Stream<Path> s = Files.list(uploadsDir)) {
                 for (Path dir : s.filter(Files::isDirectory).toList()) {
-                    String norm = dir.toAbsolutePath().normalize().toString();
+                    Path norm = dir.toAbsolutePath().normalize();
                     if (usedDirs.contains(norm)) {
                         continue;
                     }
