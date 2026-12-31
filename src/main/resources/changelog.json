@@ -1,10 +1,10 @@
 [
   {
     "version": "1.10.0",
-    "date": "2026-12-30",
-    "released": false,
-    "title": "Английский интерфейс, тёмная тема и ссылка на GitHub",
-    "title_en": "English UI, dark theme, and GitHub link",
+    "date": "2026-12-31",
+    "released": true,
+    "title": "Передача дашбордов между профилями и обновлённый интерфейс",
+    "title_en": "Profile-to-profile transfer and refreshed interface",
     "changes": [
       {
         "type": "added",
@@ -23,8 +23,8 @@
       },
       {
         "type": "added",
-        "text": "Вкладка «Передача»: выбор дашбордов из профиля-источника с поиском, очередь передачи с предпросмотром, сравнением и настройками как у загруженных архивов, и отправка в профиль-получатель",
-        "text_en": "Transfer tab: pick dashboards from a source profile with search, a transfer queue with preview, comparison and settings just like uploaded archives, and send to a target profile"
+        "text": "Вкладка «Передача»: автоматическая загрузка дашбордов из профиля-источника с поиском и пагинацией, массовое добавление в очередь, предпросмотр, сравнение и настройки как у загруженных архивов, отправка в профиль-получатель",
+        "text_en": "Transfer tab: dashboards from a source profile load automatically with search and paging, bulk adding to the queue, preview, comparison and settings just like uploaded archives, and sending to a target profile"
       },
       {
         "type": "changed",

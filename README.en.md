@@ -38,7 +38,7 @@ To pin a specific image version, set `IMPORTER_VERSION` in `.env` (defaults to `
 
 ```bash
 # .env
-IMPORTER_VERSION=1.9.2
+IMPORTER_VERSION=1.10.0
 ```
 
 Building locally from source is still supported:
@@ -71,14 +71,14 @@ You can also use the host scripts in `scripts/` (`update-docker.sh` for Linux/ma
 ```bash
 ./scripts/update-docker.sh --check            # only check the available version
 ./scripts/update-docker.sh                    # update to the latest release (with backup)
-./scripts/update-docker.sh --version 1.9.2    # specific version
+./scripts/update-docker.sh --version 1.10.0    # specific version
 ./scripts/update-docker.sh --no-backup        # skip the ./data backup
 ```
 
 ```powershell
 .\scripts\update-docker.ps1 -Check
 .\scripts\update-docker.ps1
-.\scripts\update-docker.ps1 -Version 1.9.2
+.\scripts\update-docker.ps1 -Version 1.10.0
 .\scripts\update-docker.ps1 -NoBackup
 ```
 
@@ -106,7 +106,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 ## Usage
 
-1. Sign in.
+1. Sign in. In the header you can switch the interface language (RU/EN) and theme (light/dark/system).
 2. Fill in / select a profile: base URL (e.g. `http://172.16.1.191:8089`), username, password.
    - Selecting a profile in the list fills the fields immediately; there is no separate "Load" button.
    - "Save profile" updates the selected profile; changing the name renames the profile.
@@ -117,7 +117,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
    - datasets (table, catalog/schema, uuid, database),
    - databases (name, uuid).
 4. For **each archive**, choose:
-   - **endpoint** (what to overwrite): `Assets` (everything), `Dashboards only`, `Charts only`, `Datasets only`, `Database only`;
+   - **endpoint** (what to overwrite): `Assets` (everything), `Dashboards only`, `Dashboard only (layout)`, `Charts only`, `Datasets only`, `Database only`;
    - **entities** via checkboxes (dependencies are pulled in automatically: dashboard → its charts → datasets → database; unchecking an entity removes its dependents);
    - options: for `Assets` — "leave database untouched (sparse)", "bind datasets to target database", and the **"Dataset databases on target server"** block — choose an existing target database for each source database in the archive (plus optional `catalog`/`schema`); for `Datasets` — `sync_columns` / `sync_metrics`.
 5. Click "Import" — archives are queued (**sequentially**, one after another).
@@ -127,7 +127,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 The **Transfer** tab lets you pull dashboards straight from a source Superset and send them to a target server without exporting ZIP files manually:
 
 1. Choose saved **Source** and **Target** profiles.
-2. Find dashboards in the source list (title search, paging), add them one by one or select several and click "Add selected" — they go to the transfer queue.
+2. The source dashboard list loads automatically when the tab opens (for the selected or last used source profile). Find the dashboards you need (title search, paging), select several and click "Add selected" — they go to the transfer queue.
 3. Each dashboard archive is exported from the source in the background (the queue card appears immediately). Queue cards support all the same settings as an uploaded archive: endpoint, entity selection, "don't touch databases" / remap, `sync_columns`/`sync_metrics`, target database binding, and comparison with the target. The `↻` button re-downloads the archive from the source and resets the card settings.
 4. Click **Transfer** — archives are queued for import into the target profile; logs and history are shared with the Import tab.
 
@@ -168,7 +168,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 
 ## History and re-import
 
-- At the bottom is a **History** panel: job statuses (`QUEUED / RUNNING / DONE / ERROR / INTERRUPTED`), object name (**Object** — dashboard/chart/dataset), archive, endpoint. Each row has a **`⋯`** menu: "Open log", "Retry" (exact repeat of the same archive and parameters), "Download sent ZIP" (the filtered archive sent to Superset), "Download original", and "Configure again" (returns the original archive to the form with a preview — change the endpoint, entities, and options and import again). The original archive is stored with the job in `uploads/{jobId}/source/`; after retention cleanup, and for old jobs without a saved original, the corresponding items are disabled.
+- The **History** tab lists jobs: statuses (`QUEUED / RUNNING / DONE / ERROR / INTERRUPTED`), object name (**Object** — dashboard/chart/dataset), archive, endpoint. Each row has a **`⋯`** menu: "Open log", "Retry" (exact repeat of the same archive and parameters), "Download sent ZIP" (the filtered archive sent to Superset), "Download original", and "Configure again" (returns the original archive to the form with a preview — change the endpoint, entities, and options and import again). The original archive is stored with the job in `uploads/{jobId}/source/`; after retention cleanup, and for old jobs without a saved original, the corresponding items are disabled.
 - Before importing, the job log records the plan: mode, object, and for each included entity — `new` / `unchanged` / `will change (which fields)`, as well as which types are not affected in this mode (e.g. for `dashboard_only` — "Charts, datasets, and databases are not included — they will not change").
 - In the archive card below the endpoint selector, a hint explains what the selected mode overwrites.
 - Next to the version in the header there is a **"What's changed"** button — it opens the application changelog from `src/main/resources/changelog.json` (shows the current version and changes by release). Add a new entry there when preparing a release.
@@ -206,7 +206,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.9.2.jar
+java -jar target/superset-importer-1.10.0.jar
 ```
 
 Default port is 8090 (change via `--server.port=`).
@@ -223,7 +223,7 @@ The script builds the jar, runs `jpackage`, and creates:
 
 - `target\dist\SupersetImporter\` — ready-to-use folder: `SupersetImporter.exe`,
   `app\` and `runtime\` (no JRE required on the user's computer);
-- `target\dist\SupersetImporter-1.9.2-windows-x64.zip` — the same bundle as an archive
+- `target\dist\SupersetImporter-1.10.0-windows-x64.zip` — the same bundle as an archive
   (the folder root contains `VERSION` and the update scripts `update.cmd`/`update.ps1`).
 
 Usage:
@@ -319,14 +319,14 @@ Usage:
 update.cmd --check
 update.cmd
 update.cmd --no-restart
-update.cmd --file C:\Updates\SupersetImporter-1.9.2-windows-x64.zip
+update.cmd --file C:\Updates\SupersetImporter-1.10.0-windows-x64.zip
 ```
 
 ```bash
 ./update.sh --check
 ./update.sh
 ./update.sh --no-restart
-./update.sh --file ./SupersetImporter-1.9.2-linux-x64.tar.gz
+./update.sh --file ./SupersetImporter-1.10.0-linux-x64.tar.gz
 ```
 
 The flags are the same (PowerShell names are capitalized): `--check`/`-Check` —
