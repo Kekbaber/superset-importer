@@ -25,11 +25,58 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ImportQueueServiceTest {
 
     @TempDir
     Path tmp;
+
+    @Test
+    void persistenceFailureAtJobStartFinishesJobAsErrorAndReleasesWorkerState() throws Exception {
+        JobStore store = mock(JobStore.class);
+        when(store.list(10000)).thenReturn(List.of());
+        AtomicReference<Job> running = new AtomicReference<>();
+        AtomicReference<Job> failed = new AtomicReference<>();
+        doAnswer(invocation -> {
+            Job job = invocation.getArgument(0);
+            if ("RUNNING".equals(job.getStatus())) {
+                running.set(job);
+                throw new RuntimeException("database write failed");
+            }
+            if ("ERROR".equals(job.getStatus())) {
+                failed.set(job);
+            }
+            return null;
+        }).when(store).update(any(Job.class));
+
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            Path dir = tmp.resolve("startup-failure");
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("a.zip"), "not-a-real-zip");
+            String id = UUID.randomUUID().toString();
+            queue.submit(id, dir.toString(), "a.zip", "test", "http://127.0.0.1:1",
+                    "user", "pass", "assets", false, false, false, null);
+
+            waitUntilInactive(queue, id);
+            assertNotNull(running.get());
+            assertEquals("ERROR", running.get().getStatus());
+            assertNotNull(running.get().getFinishedAt());
+            assertEquals(running.get(), failed.get());
+        } finally {
+            queue.shutdown();
+        }
+    }
 
     @Test
     void longSupersetErrorFinishesJobAndRemovesItFromActive() throws Exception {

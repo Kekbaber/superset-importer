@@ -190,12 +190,12 @@ public class ImportQueueService {
     }
 
     private void runJob(Job job) {
-        job.setStatus("RUNNING");
-        job.setStartedAt(JobStore.now());
-        store.update(job);
-
-        SupersetClient client = new SupersetClient(httpConnectTimeout, httpRequestTimeout);
         try {
+            job.setStatus("RUNNING");
+            job.setStartedAt(JobStore.now());
+            store.update(job);
+
+            SupersetClient client = new SupersetClient(httpConnectTimeout, httpRequestTimeout);
             boolean en = isEnglish(job);
             List<Path> files = requireZips(job);
             log(job, tr(en, "Архивов к импорту: ", "Archives to import: ") + files.size());
