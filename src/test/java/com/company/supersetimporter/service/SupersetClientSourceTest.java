@@ -48,6 +48,12 @@ class SupersetClientSourceTest {
             String query = java.net.URLDecoder.decode(receivedQuery.get(), StandardCharsets.UTF_8);
             assertTrue(query.contains("filters:!((col:dashboard_title,opr:ct,value:'Sales'))"), query);
             assertTrue(query.contains("page_size:25"), query);
+            assertTrue(query.contains("page:0"), query);
+
+            // Internal page 2 is sent to Superset as page:1 (zero-based paging).
+            client.listDashboards(baseUrl(server), "token", "Sales", 2, 25);
+            String query2 = java.net.URLDecoder.decode(receivedQuery.get(), StandardCharsets.UTF_8);
+            assertTrue(query2.contains("page:1"), query2);
 
             assertEquals(2L, res.get("total"));
             @SuppressWarnings("unchecked")
