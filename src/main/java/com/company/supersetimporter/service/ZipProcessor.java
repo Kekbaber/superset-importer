@@ -52,6 +52,7 @@ public final class ZipProcessor {
         try (ZipInputStream zin = new ZipInputStream(source)) {
             ZipEntry entry;
             while ((entry = zin.getNextEntry()) != null) {
+                validateEntryName(entry.getName());
                 entries++;
                 if (entries > maxEntries) {
                     throw new IOException("Too many entries in archive (limit " + maxEntries + ")");
@@ -71,13 +72,43 @@ public final class ZipProcessor {
             }
         } catch (IOException e) {
             if (e.getMessage() != null && (e.getMessage().startsWith("Too many")
-                    || e.getMessage().startsWith("Archive is too large"))) {
+                    || e.getMessage().startsWith("Archive is too large")
+                    || e.getMessage().startsWith("Unsafe path"))) {
                 throw e;
             }
             throw new IOException("Not a valid ZIP archive: " + e.getMessage(), e);
         }
         if (!hasMetadata) {
             throw new IOException("Not a Superset dashboard export: metadata.yaml not found");
+        }
+    }
+
+    /**
+     * Reject archive entry names that could escape an extraction directory or
+     * confuse path handling on another platform (absolute paths, drive letters,
+     * backslashes, NUL/control characters and {@code ..} segments).
+     */
+    public static void validateEntryName(String name) throws IOException {
+        if (name == null || name.isEmpty()) {
+            throw new IOException("Unsafe path in archive: empty entry name");
+        }
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c < 0x20 || c == 0x7f) {
+                throw new IOException("Unsafe path in archive: control character in entry name");
+            }
+        }
+        if (name.startsWith("/") || name.startsWith("\\")
+                || (name.length() >= 2 && Character.isLetter(name.charAt(0)) && name.charAt(1) == ':')) {
+            throw new IOException("Unsafe path in archive: absolute entry path");
+        }
+        if (name.indexOf('\\') >= 0) {
+            throw new IOException("Unsafe path in archive: backslash in entry name");
+        }
+        for (String part : name.split("/", -1)) {
+            if ("..".equals(part)) {
+                throw new IOException("Unsafe path in archive: parent directory segment");
+            }
         }
     }
 

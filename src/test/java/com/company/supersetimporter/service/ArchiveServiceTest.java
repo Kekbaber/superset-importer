@@ -102,6 +102,18 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void parseRejectsUnsafeEntryPathsEvenWithoutPreflightValidation() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(bos)) {
+            put(z, "exp/metadata.yaml", "version: 1.0.0\ntype: Dashboard\n");
+            put(z, "../escape.yaml", "x: 1\n");
+        }
+        ArchiveService svc = service();
+        assertThrows(IllegalArgumentException.class, () -> svc.analyzeBytes(bos.toByteArray()));
+        assertThrows(IllegalArgumentException.class, () -> svc.storeExported(bos.toByteArray(), "bad.zip"));
+    }
+
+    @Test
     void storeExportedArchiveIsPreviewedAndStoredLikeUpload() throws Exception {
         ArchiveService svc = service();
         ArchivePreview p = svc.storeExported(sampleZip().toByteArray(), "dashboard_export_7.zip");

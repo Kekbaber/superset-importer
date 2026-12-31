@@ -581,6 +581,7 @@ public class ArchiveService {
             ZipEntry entry;
             while ((entry = zin.getNextEntry()) != null) {
                 String name = entry.getName();
+                ZipProcessor.validateEntryName(name);
                 if (!rootSet && name.contains("/")) {
                     p.rootName = name.substring(0, name.indexOf('/'));
                     rootSet = true;
