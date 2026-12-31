@@ -375,7 +375,7 @@ class ImportQueueServiceTest {
     }
 
     @Test
-    void retryCopiesOnlyFilteredZipNotSavedSourceSubfolder() throws Exception {
+    void retryCopiesFilteredZipAndSavedSourceSubfolder() throws Exception {
         SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
         JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
         ArchiveService archiveService = new ArchiveService(
@@ -409,8 +409,8 @@ class ImportQueueServiceTest {
             Path newDir = Path.of(retried.getArchiveDir());
 
             assertTrue(Files.exists(newDir.resolve("filtered.zip")));
-            assertFalse(Files.exists(newDir.resolve("source")),
-                    "retry must not copy the saved original archive");
+            assertTrue(Files.exists(newDir.resolve("source").resolve("original.zip")),
+                    "retry must copy the saved original archive");
             assertTrue(Files.exists(oldDir.resolve("source").resolve("original.zip")));
         } finally {
             queue.shutdown();

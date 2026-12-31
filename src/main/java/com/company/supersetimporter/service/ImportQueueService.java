@@ -154,6 +154,25 @@ public class ImportQueueService {
                     copied++;
                 }
             }
+            // Keep the original archive too, so retried jobs still offer
+            // "download original" and "reuse with different settings".
+            Path oldSource = dir.resolve("source");
+            if (Files.isDirectory(oldSource)) {
+                List<Path> sourceZips;
+                try (Stream<Path> s = Files.list(oldSource)) {
+                    sourceZips = s.filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName().toString().toLowerCase().endsWith(".zip"))
+                            .toList();
+                }
+                if (!sourceZips.isEmpty()) {
+                    Path newSource = newDir.resolve("source");
+                    Files.createDirectories(newSource);
+                    for (Path f : sourceZips) {
+                        Files.copy(f, newSource.resolve(f.getFileName()),
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
         } catch (IOException e) {
             deleteDir(newDir);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
