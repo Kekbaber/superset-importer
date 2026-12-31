@@ -1,5 +1,49 @@
 [
   {
+    "version": "1.10.2",
+    "date": "2026-12-31",
+    "released": true,
+    "title": "Исправления по итогам расширенного ревью",
+    "title_en": "Extended review fixes",
+    "changes": [
+      {
+        "type": "fixed",
+        "text": "Повтор задачи сохраняет оригинальный архив: снова доступны «Скачать оригинал» и «Настроить заново»",
+        "text_en": "Retried jobs keep the original archive, so \"Download original\" and \"Configure again\" remain available"
+      },
+      {
+        "type": "fixed",
+        "text": "При ошибке постановки следующего архива каталог уже поставленной в очередь задачи больше не удаляется",
+        "text_en": "If submitting a later archive fails, the archive directory of an already queued job is no longer deleted"
+      },
+      {
+        "type": "fixed",
+        "text": "Каталог дашбордов источника перезагружается после изменения профиля-источника, устаревшие ответы игнорируются",
+        "text_en": "The source dashboard catalog reloads after the source profile changes, and stale responses are ignored"
+      },
+      {
+        "type": "fixed",
+        "text": "Выбор пустого профиля сбрасывает форму; ошибка удаления профиля теперь отображается корректно",
+        "text_en": "Selecting an empty profile resets the form; profile deletion errors are now reported correctly"
+      },
+      {
+        "type": "fixed",
+        "text": "Размер экспортируемого с источника архива ограничивается во время чтения ответа (до 200 МБ)",
+        "text_en": "Source export size is now bounded while reading the response (up to 200 MB)"
+      },
+      {
+        "type": "fixed",
+        "text": "Повторный запуск релизного workflow может опубликовать отсутствующий GitHub Release, даже если тег уже существует",
+        "text_en": "Re-running the release workflow can publish a missing GitHub Release even if the tag already exists"
+      },
+      {
+        "type": "fixed",
+        "text": "Задача корректно завершается с ошибкой, если очередь уже остановлена и executor отклонил запуск",
+        "text_en": "A job now finishes with an error if the queue is stopping and the executor rejects it"
+      }
+    ]
+  },
+  {
     "version": "1.10.1",
     "date": "2026-12-31",
     "released": true,
