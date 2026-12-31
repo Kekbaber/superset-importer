@@ -102,6 +102,17 @@ class ArchiveServiceTest {
     }
 
     @Test
+    void storeExportedArchiveIsPreviewedAndStoredLikeUpload() throws Exception {
+        ArchiveService svc = service();
+        ArchivePreview p = svc.storeExported(sampleZip().toByteArray(), "dashboard_export_7.zip");
+        assertEquals("dashboard_export_7.zip", p.fileName());
+        assertEquals(1, p.dashboards().size());
+        assertNotNull(svc.uploadZipPath(p.uploadId()));
+        assertThrows(IllegalArgumentException.class,
+                () -> svc.storeExported(new byte[] {1, 2, 3}, "bad.zip"));
+    }
+
+    @Test
     void assetsEndpointSetsTypeAndDropsDatabases() throws Exception {
         ArchiveService svc = service();
         ArchivePreview p = svc.storeAndPreview(List.of(new MockMultipartFile(

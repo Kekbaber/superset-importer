@@ -90,6 +90,29 @@ public class ArchiveService {
         byte[] bytes;
         try {
             bytes = f.getBytes();
+        } catch (IOException e) {
+            throw new IllegalArgumentException(name + ": " + e.getMessage());
+        }
+        return storeBytes(bytes, name);
+    }
+
+    /**
+     * Store an archive downloaded from a source Superset and return its preview.
+     * The ZIP is validated and saved into the uploads directory exactly like a
+     * manually uploaded file, so preview/compare/import work unchanged.
+     */
+    public ArchivePreview storeExported(byte[] bytes, String name) {
+        if (name == null || !name.toLowerCase().endsWith(".zip")) {
+            throw new IllegalArgumentException("not a .zip file: " + name);
+        }
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("empty file: " + name);
+        }
+        return storeBytes(bytes, name);
+    }
+
+    private ArchivePreview storeBytes(byte[] bytes, String name) {
+        try {
             ZipProcessor.validate(bytes, maxEntries, maxUncompressedBytes);
         } catch (IOException e) {
             throw new IllegalArgumentException(name + ": " + e.getMessage());
