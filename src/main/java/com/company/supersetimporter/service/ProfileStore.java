@@ -41,6 +41,10 @@ public class ProfileStore {
     }
 
     public synchronized List<Profile> list() {
+        return decode(readStored()).profiles();
+    }
+
+    private List<StoredProfile> readStored() {
         if (!Files.exists(file)) {
             return new ArrayList<>();
         }
@@ -48,22 +52,31 @@ public class ProfileStore {
             List<StoredProfile> stored = mapper.readValue(file.toFile(),
                     new TypeReference<List<StoredProfile>>() {
                     });
-            List<Profile> result = new ArrayList<>();
-            for (StoredProfile s : stored) {
-                try {
-                    result.add(new Profile(s.name(), s.baseUrl(), s.username(),
-                            crypto.decrypt(s.password())));
-                } catch (RuntimeException e) {
-                    LOGGER.warn("skipping profile '{}': cannot decrypt password: {}",
-                            s.name(), e.getMessage());
-                }
-            }
-            return result;
+            return stored == null ? new ArrayList<>() : new ArrayList<>(stored);
         } catch (IOException e) {
             // Never silently return an empty list: the next save() would wipe the file.
             throw new IllegalStateException("cannot read profiles file " + file + ": "
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()), e);
         }
+    }
+
+    private record Decoded(List<Profile> profiles, List<StoredProfile> undecryptable) {
+    }
+
+    private Decoded decode(List<StoredProfile> stored) {
+        List<Profile> result = new ArrayList<>();
+        List<StoredProfile> undecryptable = new ArrayList<>();
+        for (StoredProfile s : stored) {
+            try {
+                result.add(new Profile(s.name(), s.baseUrl(), s.username(),
+                        crypto.decrypt(s.password())));
+            } catch (RuntimeException e) {
+                LOGGER.warn("skipping profile '{}': cannot decrypt password: {}",
+                        s.name(), e.getMessage());
+                undecryptable.add(s);
+            }
+        }
+        return new Decoded(result, undecryptable);
     }
 
     public synchronized Profile get(String name) {
@@ -90,15 +103,17 @@ public class ProfileStore {
         }
         String original = p.getOriginalName() == null ? "" : p.getOriginalName().trim();
 
-        List<Profile> list = list();
-        Profile sameName = list.stream()
-                .filter(x -> x.getName().equals(name))
-                .findFirst().orElse(null);
+        List<StoredProfile> stored = readStored();
+        Decoded decoded = decode(stored);
+        List<Profile> list = decoded.profiles();
+        // Profiles whose passwords cannot be decrypted (e.g. after a wrong secret.key)
+        // are hidden from the UI, but must survive saves/deletes of other profiles.
+        List<StoredProfile> undecryptable = new ArrayList<>(decoded.undecryptable());
         String password = p.getPassword();
 
         if (original.isEmpty()) {
             // Create a new profile; the name must not be taken.
-            if (sameName != null) {
+            if (hasStoredName(stored, name)) {
                 throw new IllegalArgumentException("profile with name '" + name + "' already exists");
             }
             if (password == null || password.isEmpty()) {
@@ -111,7 +126,7 @@ public class ProfileStore {
             if (source == null) {
                 throw new IllegalArgumentException("profile not found: " + original);
             }
-            if (!original.equals(name) && sameName != null) {
+            if (!original.equals(name) && hasStoredName(stored, name)) {
                 throw new IllegalArgumentException("profile with name '" + name + "' already exists");
             }
             if (password == null || password.isEmpty()) {
@@ -122,35 +137,48 @@ public class ProfileStore {
                 throw new IllegalArgumentException("password is required");
             }
             // Remove the old profile (rename) / old version (update).
-            list.removeIf(x -> x.getName().equals(original));
-            list.removeIf(x -> x.getName().equals(name));
+            list.removeIf(x -> java.util.Objects.equals(x.getName(), original));
+            list.removeIf(x -> java.util.Objects.equals(x.getName(), name));
         }
 
         p.setName(name);
         p.setPassword(password);
         p.setOriginalName(null);
         list.add(p);
-        write(list);
+        writeProfiles(list, undecryptable);
     }
 
     public synchronized void delete(String name) throws IOException {
-        List<Profile> list = list();
-        list.removeIf(x -> x.getName().equals(name));
-        write(list);
+        List<StoredProfile> stored = readStored();
+        Decoded decoded = decode(stored);
+        List<Profile> list = decoded.profiles();
+        list.removeIf(x -> java.util.Objects.equals(x.getName(), name));
+        List<StoredProfile> undecryptable = new ArrayList<>(decoded.undecryptable());
+        undecryptable.removeIf(x -> java.util.Objects.equals(x.name(), name));
+        writeProfiles(list, undecryptable);
     }
 
-    private void write(List<Profile> list) throws IOException {
+    private static boolean hasStoredName(List<StoredProfile> stored, String name) {
+        return stored.stream().anyMatch(x -> java.util.Objects.equals(x.name(), name));
+    }
+
+    private void writeProfiles(List<Profile> list, List<StoredProfile> undecryptable) throws IOException {
+        List<StoredProfile> stored = new ArrayList<>();
+        for (Profile p : list) {
+            stored.add(new StoredProfile(p.getName(), p.getBaseUrl(), p.getUsername(),
+                    crypto.encrypt(p.getPassword())));
+        }
+        stored.addAll(undecryptable);
+        writeStored(stored);
+    }
+
+    private void writeStored(List<StoredProfile> stored) throws IOException {
         Path abs = file.toAbsolutePath();
         Path parent = abs.getParent();
         if (parent == null) {
             parent = Path.of(".").toAbsolutePath();
         }
         Files.createDirectories(parent);
-        List<StoredProfile> stored = new ArrayList<>();
-        for (Profile p : list) {
-            stored.add(new StoredProfile(p.getName(), p.getBaseUrl(), p.getUsername(),
-                    crypto.encrypt(p.getPassword())));
-        }
         // Write to a temp file in the same directory, restrict its permissions,
         // then atomically replace the target so a crash cannot leave half a file.
         Path tmp = Files.createTempFile(parent, abs.getFileName().toString(), ".tmp");

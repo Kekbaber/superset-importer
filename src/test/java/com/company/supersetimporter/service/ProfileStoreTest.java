@@ -111,6 +111,35 @@ class ProfileStoreTest {
     }
 
     @Test
+    void undecryptableProfileIsPreservedWhenSavingOrDeletingAnother() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        Path file = tmp.resolve("profiles.json");
+        String goodEnc = crypto.encrypt("pass");
+        Files.writeString(file, """
+                [
+                  {"name":"bad","baseUrl":"http://b","username":"u","password":"enc:AAAA"},
+                  {"name":"good","baseUrl":"http://g","username":"u","password":"%s"}
+                ]
+                """.formatted(goodEnc));
+        ProfileStore s = new ProfileStore(file.toString(), crypto);
+
+        s.save(new Profile("new", "http://n", "u", "newpass"));
+        String afterSave = Files.readString(file);
+        assertTrue(afterSave.contains("\"name\" : \"bad\""), afterSave);
+        assertTrue(afterSave.contains("\"password\" : \"enc:AAAA\""), afterSave);
+        assertEquals(2, s.list().size());
+        assertEquals("newpass", s.get("new").getPassword());
+        assertEquals("pass", s.get("good").getPassword());
+
+        s.delete("good");
+        String afterDelete = Files.readString(file);
+        assertTrue(afterDelete.contains("\"name\" : \"bad\""), afterDelete);
+        assertTrue(afterDelete.contains("\"password\" : \"enc:AAAA\""), afterDelete);
+        assertNull(s.get("good"));
+        assertEquals(1, s.list().size());
+    }
+
+    @Test
     void undecryptableProfileDoesNotBreakList() throws Exception {
         SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
         Path file = tmp.resolve("profiles.json");
