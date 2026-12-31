@@ -1,6 +1,6 @@
 /* Transfer tab: source catalog, export queue and target transfer. */
 
-import { $, t, esc, icon, api, errorText } from './core.js';
+import { $, t, esc, icon, api, errorText, setButtonLabel } from './core.js';
 import { getProfiles } from './profile.js';
 import { appendLog } from './log.js';
 import { toast, confirmDialog } from './ui.js';
@@ -69,7 +69,7 @@ function fillTransferSelect(id, current) {
     getProfiles().forEach(p => {
         const opt = document.createElement('option');
         opt.value = p.name;
-        opt.textContent = p.name;
+        opt.textContent = p.baseUrl ? p.name + ' — ' + p.baseUrl : p.name;
         sel.appendChild(opt);
     });
     if (current && getProfiles().some(p => p.name === current)) {
@@ -111,18 +111,47 @@ function transferIsAdded(id) {
     return transferItems.some(x => String(x.dashboardId) === String(id));
 }
 
+function updateCatalogBulkUI() {
+    const bulk = $('transferBulkRow');
+    const more = $('transferMoreRow');
+    const countEl = $('transferCatalogCount');
+    if (countEl) {
+        countEl.hidden = !(transferCatalogTotal > 0);
+        countEl.textContent = transferCatalogTotal > 0
+            ? t('transfer.foundBadge', { total: transferCatalogTotal })
+            : '';
+    }
+    if (!bulk) return;
+    if (!transferCatalog.length) {
+        bulk.hidden = true;
+        if (more) more.hidden = true;
+        return;
+    }
+    const selectable = transferCatalog.filter(it => !transferIsAdded(it.id));
+    const selectedCount = selectable.filter(it => transferCatalogSelected.has(String(it.id))).length;
+    const selectAll = $('transferSelectAll');
+    if (selectAll) {
+        selectAll.checked = selectable.length > 0 && selectedCount === selectable.length;
+        selectAll.indeterminate = selectedCount > 0 && selectedCount < selectable.length;
+        selectAll.disabled = selectable.length === 0;
+    }
+    const addBtn = $('transferAddSelected');
+    if (addBtn) {
+        addBtn.disabled = selectedCount === 0;
+        setButtonLabel(addBtn, t('transfer.addSelectedCount', { count: selectedCount }));
+    }
+    bulk.hidden = false;
+    if (more) more.hidden = !(transferCatalog.length < transferCatalogTotal);
+}
+
 function renderTransferCatalog() {
     const root = $('transferCatalog');
     if (!root) return;
-    const bulk = $('transferBulkRow');
-    const more = $('transferMoreRow');
     if (!transferCatalog.length) {
         root.innerHTML = '';
-        bulk.hidden = true;
-        more.hidden = true;
+        updateCatalogBulkUI();
         return;
     }
-    const visibleSelectable = transferCatalog.filter(it => !transferIsAdded(it.id));
     root.innerHTML = '<div class="cat-list">' + transferCatalog.map(it => {
         const id = String(it.id);
         const added = transferIsAdded(it.id);
@@ -132,18 +161,14 @@ function renderTransferCatalog() {
         if (it.status) meta.push(it.status);
         if (it.changedOn) meta.push(it.changedOn);
         if (it.owners && it.owners.length) meta.push(it.owners.join(', '));
-        return `<div class="cat-row${added ? ' added' : ''}" data-id="${esc(id)}">
+        return `<label class="cat-row${added ? ' added' : ''}" data-id="${esc(id)}">
             <input type="checkbox" data-role="catalogPick" data-id="${esc(id)}"${checked ? ' checked' : ''}${added ? ' disabled' : ''}>
             <span class="cat-title" title="${esc(it.title || '')}">${esc(it.title || it.uuid || id)}
-                <div class="sub">${esc(meta.join(' · '))}</div></span>
-            <button type="button" class="btn btn-ghost btn-sm" data-role="catalogAdd" data-id="${esc(id)}"${added ? ' disabled' : ''}>${esc(added ? t('transfer.added') : t('transfer.add'))}</button>
-        </div>`;
+                <span class="sub">${esc(meta.join(' · '))}</span></span>
+            ${added ? `<span class="cat-state">${esc(t('transfer.added'))}</span>` : ''}
+        </label>`;
     }).join('') + '</div>';
-    bulk.hidden = false;
-    $('transferSelectAll').checked = visibleSelectable.length > 0
-        && visibleSelectable.every(it => transferCatalogSelected.has(String(it.id)));
-    $('transferAddSelected').disabled = !visibleSelectable.some(it => transferCatalogSelected.has(String(it.id)));
-    more.hidden = !(transferCatalog.length < transferCatalogTotal);
+    updateCatalogBulkUI();
 }
 
 async function loadTransferCatalog(reset) {
@@ -202,7 +227,7 @@ async function loadTransferCatalog(reset) {
         transferCatalogTotal = data.total != null ? data.total : transferCatalog.length;
         setTransferCatalogHint(transferCatalogTotal === 0
             ? { key: 'transfer.notFound' }
-            : { key: 'transfer.found', params: { total: transferCatalogTotal } });
+            : { key: 'transfer.selectHint' });
         renderTransferCatalog();
     } catch (e) {
         if (seq !== transferCatalogSeq) return;
@@ -356,6 +381,22 @@ function renderTransferQueue() {
     const ready = transferItems.some(x => x.preview);
     const btn = $('transferBtn');
     if (btn) btn.disabled = pending || !ready;
+    updateCollapseControls();
+}
+
+function updateCollapseControls() {
+    const previewItems = transferItems.filter(x => x.preview);
+    const ready = previewItems.length > 0;
+    const collapseAllBtn = $('transferCollapseAllBtn');
+    const expandAllBtn = $('transferExpandAllBtn');
+    if (collapseAllBtn) {
+        collapseAllBtn.hidden = !ready;
+        collapseAllBtn.disabled = !previewItems.some(x => !x.collapsed);
+    }
+    if (expandAllBtn) {
+        expandAllBtn.hidden = !ready;
+        expandAllBtn.disabled = !previewItems.some(x => x.collapsed);
+    }
 }
 
 function findTransferEntryByCard(cardEl) {
@@ -395,6 +436,9 @@ export function initTransfer() {
             return;
         }
         handleArchiveClick(transferView, e);
+        if (e.target.closest('button[data-role="toggleCollapse"]')) {
+            updateCollapseControls();
+        }
     });
     $('transferQueue').addEventListener('change', e => handleArchiveChange(transferView, e));
 
@@ -451,26 +495,27 @@ export function initTransfer() {
     });
     $('transferLoadBtn').onclick = () => loadTransferCatalog(true);
     $('transferMoreBtn').onclick = () => loadTransferCatalog(false);
+    const collapseAllBtn = $('transferCollapseAllBtn');
+    const expandAllBtn = $('transferExpandAllBtn');
+    if (collapseAllBtn) {
+        collapseAllBtn.onclick = () => {
+            transferView.items().forEach(a => { a.collapsed = true; });
+            renderTransferQueue();
+        };
+    }
+    if (expandAllBtn) {
+        expandAllBtn.onclick = () => {
+            transferView.items().forEach(a => { a.collapsed = false; });
+            renderTransferQueue();
+        };
+    }
 
-    $('transferCatalog').addEventListener('click', e => {
-        const btn = e.target.closest('button[data-role="catalogAdd"]');
-        if (!btn) return;
-        const item = transferCatalog.find(x => String(x.id) === btn.dataset.id);
-        if (item) {
-            transferCatalogSelected.delete(btn.dataset.id);
-            enqueueDashboard(item);
-        }
-    });
     $('transferCatalog').addEventListener('change', e => {
         const cb = e.target.closest('input[data-role="catalogPick"]');
         if (!cb) return;
         if (cb.checked) transferCatalogSelected.add(cb.dataset.id);
         else transferCatalogSelected.delete(cb.dataset.id);
-        $('transferSelectAll').checked = transferCatalog.length > 0
-            && transferCatalog.filter(it => !transferIsAdded(it.id))
-                .every(it => transferCatalogSelected.has(String(it.id)));
-        $('transferAddSelected').disabled = !transferCatalog.some(it =>
-            !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
+        updateCatalogBulkUI();
     });
     $('transferSelectAll').addEventListener('change', e => {
         const checked = e.target.checked;
@@ -485,10 +530,9 @@ export function initTransfer() {
     $('transferAddSelected').addEventListener('click', () => {
         const toAdd = transferCatalog.filter(it =>
             !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
-        toAdd.forEach(it => {
-            transferCatalogSelected.delete(String(it.id));
-            enqueueDashboard(it);
-        });
+        toAdd.forEach(it => transferCatalogSelected.delete(String(it.id)));
+        toAdd.forEach(enqueueDashboard);
+        updateCatalogBulkUI();
     });
 
     $('transferBtn').onclick = async () => {

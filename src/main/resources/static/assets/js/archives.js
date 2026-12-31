@@ -72,6 +72,7 @@ export function makeArchive(preview) {
         syncMetrics: false,
         dbOverrides: {},
         compareStatus: {},
+        collapsed: false,
         selection: { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() }
     };
     applyEndpointDefaults(a);
@@ -363,10 +364,36 @@ function archiveCard(view, a) {
         .find(el => el.dataset.upload === a.preview.uploadId) || null;
 }
 
+function archiveSummaryHtml(a) {
+    const chips = [`<span class="summary-chip summary-chip--accent">${esc(epLabel(a.endpoint))}</span>`];
+    ['dashboards', 'charts', 'datasets', 'databases'].forEach(kind => {
+        const count = a.selection[kind] ? a.selection[kind].size : 0;
+        if (count > 0) chips.push(`<span class="summary-chip">${esc(groupLabel(kind))}: ${count}</span>`);
+    });
+    const overrides = Object.values(a.dbOverrides || {}).filter(v => v && v.databaseUuid).length;
+    if (overrides > 0) {
+        chips.push(`<span class="summary-chip">${esc(t('archive.dbOverridesCount', { count: overrides }))}</span>`);
+    }
+    const statusCounts = { NEW: 0, SAME: 0, CHANGED: 0 };
+    Object.values(a.compareStatus || {}).forEach(info => {
+        if (info && statusCounts[info.status] !== undefined) statusCounts[info.status]++;
+    });
+    const known = statusCounts.NEW + statusCounts.SAME + statusCounts.CHANGED;
+    const statuses = known > 0
+        ? `<span class="summary-statuses">
+            <span class="summary-status"><i class="dot dot-NEW"></i>${statusCounts.NEW}</span>
+            <span class="summary-status"><i class="dot dot-SAME"></i>${statusCounts.SAME}</span>
+            <span class="summary-status"><i class="dot dot-CHANGED"></i>${statusCounts.CHANGED}</span>
+        </span>`
+        : '';
+    return `<div class="archive-summary__chips">${chips.join('')}</div>${statuses}`;
+}
+
 export function buildArchiveCard(view, a) {
     const p = a.preview;
+    const collapsed = !!a.collapsed;
     const card = document.createElement('div');
-    card.className = 'card archive-card';
+    card.className = 'card archive-card' + (collapsed ? ' is-collapsed' : '');
     card.dataset.upload = p.uploadId;
 
     const epOptions = ENDPOINT_KEYS.map(k =>
@@ -408,6 +435,8 @@ export function buildArchiveCard(view, a) {
     if (!groupsHtml) groupsHtml = '<div class="hint">' + esc(t('archive.noEntities')) + '</div>';
 
     const displayName = a.sourceTitle || p.fileName;
+    const toggleTitle = collapsed ? t('archive.expandDetails') : t('archive.collapseDetails');
+    const toggleBtn = `<button type="button" class="btn btn-ghost btn-sm btn-icon" data-role="toggleCollapse" title="${esc(toggleTitle)}" aria-label="${esc(toggleTitle)}" aria-expanded="${collapsed ? 'false' : 'true'}">${icon(collapsed ? 'chevron-down' : 'chevron-up', 'icon-sm')}</button>`;
     const refreshSourceBtn = (view.allowRefreshSource && a.dashboardId)
         ? `<button type="button" class="btn btn-ghost btn-sm btn-icon" data-role="refreshSource" title="${esc(t('transfer.refreshSourceTitle'))}" aria-label="${esc(t('transfer.refreshSourceTitle'))}">${icon('refresh', 'icon-sm')}</button>`
         : '';
@@ -419,17 +448,21 @@ export function buildArchiveCard(view, a) {
                 <span class="hint">${esc(t('archive.fileMeta', { size: (p.size / 1024).toFixed(1), type: p.metadataType || '—' }))}</span>
             </div>
             <div class="arc-actions">
+                ${toggleBtn}
                 ${refreshSourceBtn}
                 <button type="button" class="btn btn-ghost btn-sm btn-icon btn-danger-ghost" data-role="remove" title="${esc(t('static.delete'))}" aria-label="${esc(t('static.delete'))}">${icon('x', 'icon-sm')}</button>
             </div>
         </div>
-        <div class="archive-options">
-            <span class="field-label">${esc(t('archive.endpointLabel'))}</span>
-            ${opts}
+        <div class="archive-summary"${collapsed ? '' : ' hidden'}>${archiveSummaryHtml(a)}</div>
+        <div class="archive-details"${collapsed ? ' hidden' : ''}>
+            <div class="archive-options">
+                <span class="field-label">${esc(t('archive.endpointLabel'))}</span>
+                ${opts}
+            </div>
+            <div class="hint endpoint-hint">${esc(epHint(a.endpoint) || '')}</div>
+            ${dbMapHtml(view, a)}
+            <div class="tree">${groupsHtml}</div>
         </div>
-        <div class="hint endpoint-hint">${esc(epHint(a.endpoint) || '')}</div>
-        ${dbMapHtml(view, a)}
-        <div class="tree">${groupsHtml}</div>
     `;
     return card;
 }
@@ -455,6 +488,12 @@ function refreshArchiveStatuses(view, a) {
         const selected = a.selection[kind] && a.selection[kind].has(uuid);
         updateRowStatus(row, a, kind, uuid, !!selected);
     });
+    updateArchiveSummary(card, a);
+}
+
+function updateArchiveSummary(card, a) {
+    const summary = card.querySelector('.archive-summary');
+    if (summary) summary.innerHTML = archiveSummaryHtml(a);
 }
 
 function refreshAllStatuses(view) {
@@ -472,6 +511,7 @@ function syncArchiveSelection(view, a) {
         if (cb) cb.checked = !!selected;
         updateRowStatus(row, a, kind, uuid, !!selected);
     });
+    updateArchiveSummary(card, a);
 }
 
 /* ---------- Compare ---------- */
@@ -501,6 +541,12 @@ export function handleArchiveClick(view, e) {
     if (!cardEl) return;
     const a = view.items().find(x => x.preview.uploadId === cardEl.dataset.upload);
     if (!a) return;
+    const collapseBtn = e.target.closest('button[data-role="toggleCollapse"]');
+    if (collapseBtn) {
+        a.collapsed = !a.collapsed;
+        rerenderArchive(view, a);
+        return;
+    }
     const refreshSourceBtn = e.target.closest('button[data-role="refreshSource"]');
     if (refreshSourceBtn && view.allowRefreshSource) {
         view.refreshSource(a);

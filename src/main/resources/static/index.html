@@ -55,10 +55,6 @@
                     <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-chevron-up"></use></svg>
                     <span class="btn-label" data-i18n="profile.collapse">Свернуть</span>
                 </button>
-                <button id="deleteBtn" type="button" class="btn btn-ghost btn-sm btn-danger-ghost">
-                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-trash"></use></svg>
-                    <span class="btn-label" data-i18n="static.delete">Удалить</span>
-                </button>
             </div>
         </div>
         <div class="profile-summary" id="profileSummary" hidden></div>
@@ -81,8 +77,14 @@
                     <input type="password" id="password">
                 </div>
             </div>
+            <div class="hint" id="profileHint"></div>
             <div class="form-actions">
-                <div class="hint" id="profileHint"></div>
+                <div class="form-actions__danger">
+                    <button id="deleteBtn" type="button" class="btn btn-ghost btn-danger-ghost" disabled title="Сначала выберите сохранённый профиль">
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-trash"></use></svg>
+                        <span class="btn-label" data-i18n="profile.deleteBtn">Удалить профиль</span>
+                    </button>
+                </div>
                 <div class="form-actions__buttons">
                     <button id="resetProfileBtn" type="button" class="btn btn-ghost">
                         <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-eraser"></use></svg>
@@ -182,6 +184,7 @@
                         <div class="card-title">
                             <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-database"></use></svg>
                             <span data-i18n="transfer.catalogTitle">Дашборды источника</span>
+                            <span class="badge badge-neutral" id="transferCatalogCount" hidden></span>
                         </div>
                         <div class="hint" id="transferCatalogHint"></div>
                     </div>
@@ -198,7 +201,7 @@
                 </div>
                 <div class="catalog-bulk" id="transferBulkRow" hidden>
                     <label class="check-inline"><input type="checkbox" id="transferSelectAll"> <span data-i18n="transfer.selectAll">Выбрать все</span></label>
-                    <button id="transferAddSelected" type="button" class="btn btn-sm" data-i18n="transfer.addSelected">Добавить выбранные</button>
+                    <button id="transferAddSelected" type="button" class="btn btn-primary btn-sm" disabled>Добавить выбранные</button>
                 </div>
                 <div id="transferCatalog"></div>
                 <div class="more-row" id="transferMoreRow" hidden>
@@ -213,11 +216,23 @@
                             <span data-i18n="transfer.queueTitle">Очередь передачи</span>
                         </div>
                     </div>
-                    <div class="legend">
-                        <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
-                        <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
-                        <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
-                        <span id="transferCompareInfo" class="hint"></span>
+                    <div class="queue-tools">
+                        <div class="legend">
+                            <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
+                            <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
+                            <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
+                            <span id="transferCompareInfo" class="hint"></span>
+                        </div>
+                        <div class="collapse-actions">
+                            <button id="transferCollapseAllBtn" type="button" class="btn btn-ghost btn-sm" hidden>
+                                <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-chevron-up"></use></svg>
+                                <span data-i18n="transfer.collapseAll">Свернуть все</span>
+                            </button>
+                            <button id="transferExpandAllBtn" type="button" class="btn btn-ghost btn-sm" hidden>
+                                <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-chevron-down"></use></svg>
+                                <span data-i18n="transfer.expandAll">Развернуть все</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div id="transferQueue" class="stack"></div>

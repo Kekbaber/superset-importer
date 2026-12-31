@@ -33,11 +33,16 @@ export const ru = {
     "transfer.needSource": "Выберите профиль-источник, чтобы увидеть его дашборды.",
     "transfer.loading": "Загрузка списка дашбордов...",
     "transfer.found": "Найдено дашбордов: {total}",
+    "transfer.foundBadge": "Найдено: {total}",
+    "transfer.selectHint": "Отметьте нужные дашборды и добавьте их в очередь.",
+    "transfer.collapseAll": "Свернуть все",
+    "transfer.expandAll": "Развернуть все",
     "transfer.notFound": "Дашборды не найдены.",
     "transfer.add": "Добавить",
     "transfer.added": "В очереди",
     "transfer.selectAll": "Выбрать все",
     "transfer.addSelected": "Добавить выбранные",
+    "transfer.addSelectedCount": "Добавить выбранные ({count})",
     "transfer.queueEmpty": "Очередь пуста — добавьте дашборды из списка источника.",
     "transfer.exporting": "Выгрузка архива с источника...",
     "transfer.exportError": "Ошибка выгрузки",
@@ -70,6 +75,9 @@ export const ru = {
     "profile.hintLoaded": "Редактируется профиль «{name}»: измените имя, чтобы переименовать, или нажмите «Очистить», чтобы создать новый",
     "profile.hintNew": "Новый профиль — заполните поля и нажмите «Сохранить профиль»",
     "profile.deleteConfirm": "Удалить профиль '{name}'?",
+    "profile.deleteBtn": "Удалить профиль",
+    "profile.deleteNamed": "Удалить профиль «{name}»",
+    "profile.deleteDisabled": "Сначала выберите сохранённый профиль",
     "archive.waitAnalyzing": "Дождитесь завершения анализа текущих архивов",
     "archive.needZip": "Нужны файлы .zip",
     "archive.analyzing": "Анализ архивов...",
@@ -230,7 +238,8 @@ export const ru = {
     "header.theme": "Тема",
     "header.language": "Язык",
     "archive.collapseDetails": "Скрыть детали",
-    "archive.expandDetails": "Показать детали"
+    "archive.expandDetails": "Показать детали",
+    "archive.dbOverridesCount": "подмен БД: {count}"
 };
 
 export const en = {
@@ -267,11 +276,16 @@ export const en = {
     "transfer.needSource": "Select a source profile to see its dashboards.",
     "transfer.loading": "Loading dashboards...",
     "transfer.found": "Dashboards found: {total}",
+    "transfer.foundBadge": "Found: {total}",
+    "transfer.selectHint": "Select the dashboards you need and add them to the queue.",
+    "transfer.collapseAll": "Collapse all",
+    "transfer.expandAll": "Expand all",
     "transfer.notFound": "No dashboards found.",
     "transfer.add": "Add",
     "transfer.added": "Queued",
     "transfer.selectAll": "Select all",
     "transfer.addSelected": "Add selected",
+    "transfer.addSelectedCount": "Add selected ({count})",
     "transfer.queueEmpty": "The queue is empty — add dashboards from the source list.",
     "transfer.exporting": "Exporting archive from the source...",
     "transfer.exportError": "Export failed",
@@ -304,6 +318,9 @@ export const en = {
     "profile.hintLoaded": "Editing profile \"{name}\": change the name to rename it, or click \"Clear\" to create a new one",
     "profile.hintNew": "New profile — fill in the fields and click \"Save profile\"",
     "profile.deleteConfirm": "Delete profile '{name}'?",
+    "profile.deleteBtn": "Delete profile",
+    "profile.deleteNamed": "Delete profile \"{name}\"",
+    "profile.deleteDisabled": "Select a saved profile first",
     "archive.waitAnalyzing": "Wait for the current archive analysis to finish",
     "archive.needZip": ".zip files are required",
     "archive.analyzing": "Analyzing archives...",
@@ -464,7 +481,8 @@ export const en = {
     "header.theme": "Theme",
     "header.language": "Language",
     "archive.collapseDetails": "Hide details",
-    "archive.expandDetails": "Show details"
+    "archive.expandDetails": "Show details",
+    "archive.dbOverridesCount": "DB overrides: {count}"
 };
 
 export function registerMessages(i18n) {

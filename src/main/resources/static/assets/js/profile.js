@@ -93,8 +93,22 @@ function setProfileExpanded(expanded, persist) {
     updateProfileSummary();
 }
 
+function updateDeleteButton() {
+    const btn = $('deleteBtn');
+    if (!btn) return;
+    const name = $('profileSelect').value;
+    const hasSaved = !!name && profilesCache.some(p => p.name === name);
+    btn.disabled = !hasSaved;
+    const label = hasSaved ? t('profile.deleteNamed', { name }) : t('profile.deleteBtn');
+    setButtonLabel(btn, label);
+    const title = hasSaved ? t('profile.deleteNamed', { name }) : t('profile.deleteDisabled');
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+}
+
 function updateProfileHint() {
     updateProfileSummary();
+    updateDeleteButton();
     const hint = $('profileHint');
     if (!hint) return;
     if (loadedProfile) {
@@ -141,6 +155,7 @@ export async function loadProfiles() {
     } else if (loadedProfile && profilesCache.some(p => p.name === loadedProfile)) {
         sel.value = loadedProfile;
     }
+    updateDeleteButton();
     document.dispatchEvent(new CustomEvent('importer:profiles-changed'));
 }
 
@@ -251,7 +266,7 @@ async function saveProfile() {
 
 async function deleteProfile() {
     const name = $('profileSelect').value;
-    if (!name) return;
+    if (!name || !profilesCache.some(p => p.name === name)) return;
     if (!(await confirmDialog({
         title: t('profile.deleteTitle'),
         message: t('profile.deleteConfirm', { name }),
