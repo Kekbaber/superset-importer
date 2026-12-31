@@ -17,6 +17,7 @@ public class Job {
     private String fileName;
     private String targetName;
     private String endpoint;
+    private String lang;
     private boolean syncColumns;
     private boolean syncMetrics;
     private String selectionJson;
@@ -106,6 +107,14 @@ public class Job {
 
     public void setEndpoint(String endpoint) {
         this.endpoint = endpoint;
+    }
+
+    public String getLang() {
+        return lang;
+    }
+
+    public void setLang(String lang) {
+        this.lang = lang;
     }
 
     public boolean isSyncColumns() {

@@ -1,0 +1,236 @@
+/* Shared theme tokens for Superset Importer (light + dark). */
+
+:root {
+  color-scheme: light;
+
+  /* Core surfaces and text */
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-alt: #fafbfc;
+  --border: #dfe3e8;
+  --border-strong: #c5cbd3;
+  --text: #1a1f27;
+  --muted: #667085;
+
+  /* Accent */
+  --accent: #1985a0;
+  --accent-hover: #146d84;
+  --accent-contrast: #ffffff;
+
+  /* Form controls and buttons */
+  --input-bg: #ffffff;
+  --input-border: #dfe3e8;
+  --input-text: #1a1f27;
+  --input-disabled-bg: #f4f6f9;
+  --input-disabled-fg: #667085;
+  --button-bg: #ffffff;
+  --button-text: #1a1f27;
+  --button-border: #dfe3e8;
+  --hover: #eef4f7;
+
+  /* Elevation and overlays */
+  --shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
+  --shadow-strong: 0 16px 48px rgba(0, 0, 0, 0.28);
+  --overlay: rgba(16, 24, 40, 0.45);
+
+  /* Log console */
+  --log-bg: #111111;
+  --log-fg: #d7e2ee;
+
+  /* Status colors */
+  --ok: #1d8a4f;
+  --err: #b3261e;
+  --warn: #f08c00;
+  --warn-text: #a05a00;
+  --spinner-track: #cfd6dd;
+
+  /* Drag & drop highlight */
+  --drop-bg: #eef7fa;
+  --drop-border: #1985a0;
+  --drop-ring: rgba(25, 133, 160, 0.15);
+  --dropzone-active-bg: #ffffff;
+
+  /* Tree file statuses */
+  --tree-new-bg: #eef8f1;
+  --tree-new-border: #1d8a4f;
+  --tree-new-label-bg: #1d8a4f;
+  --tree-new-label-fg: #ffffff;
+  --tree-same-bg: #fafbfc;
+  --tree-same-border: #c5cbd3;
+  --tree-same-label-bg: #e6e9ee;
+  --tree-same-label-fg: #4a5361;
+  --tree-changed-bg: #fff6e8;
+  --tree-changed-border: #f08c00;
+  --tree-changed-label-bg: #f08c00;
+  --tree-changed-label-fg: #ffffff;
+  --dot-new: #1d8a4f;
+  --dot-same: #b8bec8;
+  --dot-changed: #f08c00;
+
+  /* Changelog badges */
+  --ch-added-bg: #e7f6ec;
+  --ch-added-fg: #1d6b3f;
+  --ch-changed-bg: #eef4f7;
+  --ch-changed-fg: #196b80;
+  --ch-fixed-bg: #fff3e0;
+  --ch-fixed-fg: #9a5a00;
+  --ch-security-bg: #fdecec;
+  --ch-security-fg: #a3261e;
+  --ch-removed-bg: #f1f2f4;
+  --ch-removed-fg: #5a6472;
+  --ch-current-bg: #1985a0;
+  --ch-current-fg: #ffffff;
+  --ch-unreleased-bg: #fff3e0;
+  --ch-unreleased-fg: #9a5a00;
+
+  /* History status badges */
+  --badge-done-bg: #1d8a4f;
+  --badge-done-fg: #ffffff;
+  --badge-error-bg: #b3261e;
+  --badge-error-fg: #ffffff;
+  --badge-running-bg: #1985a0;
+  --badge-running-fg: #ffffff;
+  --badge-queued-bg: #8a8f98;
+  --badge-queued-fg: #ffffff;
+  --badge-interrupted-bg: #8a8f98;
+  --badge-interrupted-fg: #ffffff;
+
+  /* Context menu */
+  --menu-bg: #ffffff;
+  --menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  --menu-hover: #eef4f7;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Core surfaces and text */
+  --bg: #151b23;
+  --panel: #1d2632;
+  --panel-alt: #222d3a;
+  --border: #313e4e;
+  --border-strong: #46566a;
+  --text: #e7eef6;
+  --muted: #93a2b5;
+
+  /* Accent */
+  --accent: #3fb1ce;
+  --accent-hover: #57c2dd;
+  --accent-contrast: #06161c;
+
+  /* Form controls and buttons */
+  --input-bg: #151c25;
+  --input-border: #3a4859;
+  --input-text: #e7eef6;
+  --input-disabled-bg: #1b232e;
+  --input-disabled-fg: #7f8fa3;
+  --button-bg: #263241;
+  --button-text: #e7eef6;
+  --button-border: #3a4859;
+  --hover: #2a3848;
+
+  /* Elevation and overlays */
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-strong: 0 16px 48px rgba(0, 0, 0, 0.60);
+  --overlay: rgba(4, 9, 15, 0.68);
+
+  /* Log console */
+  --log-bg: #0e1319;
+  --log-fg: #d7e2ee;
+
+  /* Status colors */
+  --ok: #4cc27f;
+  --err: #f27474;
+  --warn: #f0a43a;
+  --warn-text: #f3b45b;
+  --spinner-track: #3b4a5c;
+
+  /* Drag & drop highlight */
+  --drop-bg: #17313b;
+  --drop-border: #3fb1ce;
+  --drop-ring: rgba(63, 177, 206, 0.25);
+  --dropzone-active-bg: #1c2a35;
+
+  /* Tree file statuses */
+  --tree-new-bg: #163326;
+  --tree-new-border: #4cc27f;
+  --tree-new-label-bg: #2f9d63;
+  --tree-new-label-fg: #04170d;
+  --tree-same-bg: #1b232e;
+  --tree-same-border: #46566a;
+  --tree-same-label-bg: #2c3a4a;
+  --tree-same-label-fg: #b8c5d4;
+  --tree-changed-bg: #3a2b12;
+  --tree-changed-border: #f0a43a;
+  --tree-changed-label-bg: #c47a16;
+  --tree-changed-label-fg: #1a1002;
+  --dot-new: #4cc27f;
+  --dot-same: #5d6c7f;
+  --dot-changed: #f0a43a;
+
+  /* Changelog badges */
+  --ch-added-bg: #173a28;
+  --ch-added-fg: #8fe0b0;
+  --ch-changed-bg: #173240;
+  --ch-changed-fg: #94d7ea;
+  --ch-fixed-bg: #3a2c12;
+  --ch-fixed-fg: #f3c078;
+  --ch-security-bg: #3d1e20;
+  --ch-security-fg: #f4a3a3;
+  --ch-removed-bg: #252e3a;
+  --ch-removed-fg: #a6b3c2;
+  --ch-current-bg: #3fb1ce;
+  --ch-current-fg: #06161c;
+  --ch-unreleased-bg: #3a2c12;
+  --ch-unreleased-fg: #f3c078;
+
+  /* History status badges */
+  --badge-done-bg: #2f9d63;
+  --badge-done-fg: #04170d;
+  --badge-error-bg: #c14b4b;
+  --badge-error-fg: #ffffff;
+  --badge-running-bg: #3fb1ce;
+  --badge-running-fg: #06161c;
+  --badge-queued-bg: #46556a;
+  --badge-queued-fg: #e7eef6;
+  --badge-interrupted-bg: #5b4a35;
+  --badge-interrupted-fg: #f5dfbf;
+
+  /* Context menu */
+  --menu-bg: #1f2935;
+  --menu-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  --menu-hover: #2c3b4c;
+}
+
+/* Compact, neutral icon button for header controls (theme/language/settings). */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--button-border);
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: var(--button-text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

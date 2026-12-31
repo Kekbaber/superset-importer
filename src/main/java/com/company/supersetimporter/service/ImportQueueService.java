@@ -79,18 +79,31 @@ public class ImportQueueService {
         cleanup();
     }
 
+    /** Only {@code "en"} selects English; everything else (including null) defaults to Russian. */
+    public static String normalizeLang(String lang) {
+        return "en".equals(lang) ? "en" : "ru";
+    }
+
     public String submit(String id, String archiveDir, String fileName, String targetName, String baseUrl,
                          String username, String password,
                          String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
                          String selectionJson) {
         return submit(id, archiveDir, fileName, targetName, baseUrl, username, password,
-                endpoint, removeDb, syncColumns, syncMetrics, selectionJson, null);
+                endpoint, removeDb, syncColumns, syncMetrics, selectionJson, null, "ru");
     }
 
     public String submit(String id, String archiveDir, String fileName, String targetName, String baseUrl,
                          String username, String password,
                          String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
                          String selectionJson, String dbOverridesJson) {
+        return submit(id, archiveDir, fileName, targetName, baseUrl, username, password,
+                endpoint, removeDb, syncColumns, syncMetrics, selectionJson, dbOverridesJson, "ru");
+    }
+
+    public String submit(String id, String archiveDir, String fileName, String targetName, String baseUrl,
+                         String username, String password,
+                         String endpoint, boolean removeDb, boolean syncColumns, boolean syncMetrics,
+                         String selectionJson, String dbOverridesJson, String lang) {
         Job job = new Job();
         job.setId(id);
         job.setStatus("QUEUED");
@@ -101,6 +114,7 @@ public class ImportQueueService {
         job.setFileName(fileName);
         job.setTargetName(targetName);
         job.setEndpoint(endpoint);
+        job.setLang(normalizeLang(lang));
         job.setRemoveDb(removeDb);
         job.setSyncColumns(syncColumns);
         job.setSyncMetrics(syncMetrics);
@@ -161,6 +175,7 @@ public class ImportQueueService {
         job.setFileName(old.getFileName());
         job.setTargetName(old.getTargetName());
         job.setEndpoint(old.getEndpoint());
+        job.setLang(normalizeLang(old.getLang()));
         job.setRemoveDb(old.isRemoveDb());
         job.setSyncColumns(old.isSyncColumns());
         job.setSyncMetrics(old.isSyncMetrics());
@@ -181,26 +196,28 @@ public class ImportQueueService {
 
         SupersetClient client = new SupersetClient(httpConnectTimeout, httpRequestTimeout);
         try {
+            boolean en = isEnglish(job);
             List<Path> files = requireZips(job);
-            log(job, "Архивов к импорту: " + files.size());
+            log(job, tr(en, "Архивов к импорту: ", "Archives to import: ") + files.size());
 
-            log(job, "Вход в " + job.getBaseUrl() + " ...");
+            log(job, tr(en, "Вход в ", "Logging in to ") + job.getBaseUrl() + " ...");
             String token = client.login(job.getBaseUrl(), job.getUsername(), job.getPassword());
-            log(job, "Вход выполнен");
+            log(job, tr(en, "Вход выполнен", "Login complete"));
 
             String csrf = client.fetchCsrf(job.getBaseUrl(), token);
-            log(job, "CSRF токен получен");
+            log(job, tr(en, "CSRF токен получен", "CSRF token received"));
 
             String endpoint = job.getEndpoint() == null ? "assets" : job.getEndpoint();
-            log(job, "Режим: " + endpointDescription(endpoint)
-                    + (job.getFileName() != null ? " | архив: " + job.getFileName() : ""));
+            log(job, tr(en, "Режим: ", "Mode: ") + endpointDescription(endpoint, en)
+                    + (job.getFileName() != null
+                    ? tr(en, " | архив: ", " | archive: ") + job.getFileName() : ""));
             if (job.getTargetName() != null && !job.getTargetName().isBlank()) {
-                log(job, "Объект: " + job.getTargetName());
+                log(job, tr(en, "Объект: ", "Target: ") + job.getTargetName());
             }
-            logDbOverrides(job);
+            logDbOverrides(job, en);
 
             for (Path f : files) {
-                logImportPlan(job, client, job.getBaseUrl(), token, f, endpoint);
+                logImportPlan(job, client, job.getBaseUrl(), token, f, endpoint, en);
                 log(job, "--- " + f.getFileName() + " ---");
                 client.importArchive(job.getBaseUrl(), token, csrf, f, endpoint,
                         job.isRemoveDb(), job.isSyncColumns(), job.isSyncMetrics());
@@ -211,7 +228,7 @@ public class ImportQueueService {
             String msg = JobStore.truncate(message(e), JobStore.MAX_ERROR_LENGTH);
             job.setStatus("ERROR");
             job.setError(msg);
-            log(job, "ОШИБКА: " + msg);
+            log(job, tr(isEnglish(job), "ОШИБКА: ", "ERROR: ") + msg);
         } finally {
             job.setFinishedAt(JobStore.now());
             // Each step is isolated: a DB error must not leave the job stuck in
@@ -421,6 +438,7 @@ public class ImportQueueService {
         m.put("fileName", job.getFileName());
         m.put("targetName", job.getTargetName());
         m.put("endpoint", job.getEndpoint() == null ? "assets" : job.getEndpoint());
+        m.put("lang", normalizeLang(job.getLang()));
         m.put("removeDb", job.isRemoveDb());
         m.put("syncColumns", job.isSyncColumns());
         m.put("syncMetrics", job.isSyncMetrics());
@@ -474,17 +492,25 @@ public class ImportQueueService {
         return m != null && !m.isBlank() ? m : e.getClass().getSimpleName();
     }
 
+    private static boolean isEnglish(Job job) {
+        return "en".equals(normalizeLang(job.getLang()));
+    }
+
+    private static String tr(boolean en, String ru, String enText) {
+        return en ? enText : ru;
+    }
+
     private void logImportPlan(Job job, SupersetClient client, String baseUrl, String token,
-                               Path zip, String endpoint) {
+                               Path zip, String endpoint, boolean en) {
         try {
             List<Map<String, Object>> results = compareService.compareZip(client, baseUrl, token, zip, endpoint);
             for (Map<String, Object> r : results) {
                 String kind = String.valueOf(r.get("kind"));
                 String label = switch (kind) {
-                    case "dashboard" -> "Дашборд";
-                    case "chart" -> "Чарт";
-                    case "dataset" -> "Датасет";
-                    case "database" -> "БД";
+                    case "dashboard" -> tr(en, "Дашборд", "Dashboard");
+                    case "chart" -> tr(en, "Чарт", "Chart");
+                    case "dataset" -> tr(en, "Датасет", "Dataset");
+                    case "database" -> tr(en, "БД", "DB");
                     default -> kind;
                 };
                 Object nameObj = r.get("name");
@@ -497,20 +523,21 @@ public class ImportQueueService {
                             list.stream().map(String::valueOf).toList()) + ")";
                 }
                 String statusText = switch (status) {
-                    case "NEW" -> "новый — будет создан";
-                    case "SAME" -> "без изменений";
-                    case "CHANGED" -> "будет изменён" + details;
+                    case "NEW" -> tr(en, "новый — будет создан", "new — will be created");
+                    case "SAME" -> tr(en, "без изменений", "unchanged");
+                    case "CHANGED" -> tr(en, "будет изменён", "will be changed") + details;
                     default -> status;
                 };
                 log(job, label + " \"" + name + "\": " + statusText);
             }
-            log(job, endpointScopeNote(endpoint, job.isRemoveDb()));
+            log(job, endpointScopeNote(endpoint, job.isRemoveDb(), en));
         } catch (Exception e) {
-            log(job, "WARN: сравнение перед импортом не выполнено: " + message(e));
+            log(job, tr(en, "WARN: сравнение перед импортом не выполнено: ",
+                    "WARN: pre-import comparison failed: ") + message(e));
         }
     }
 
-    private void logDbOverrides(Job job) {
+    private void logDbOverrides(Job job, boolean en) {
         String json = job.getDbOverridesJson();
         if (json == null || json.isBlank()) {
             return;
@@ -532,37 +559,50 @@ public class ImportQueueService {
                         suffix = " (catalog=" + (catalog == null ? "" : catalog)
                                 + ", schema=" + (schema == null ? "" : schema) + ")";
                     }
-                    log(job, "Подмена БД датасетов: " + entry.getKey() + " -> " + target + suffix);
+                    log(job, tr(en, "Подмена БД датасетов: ", "Dataset DB override: ")
+                            + entry.getKey() + " -> " + target + suffix);
                 });
                 return;
             }
         } catch (Exception ignored) {
             // fall through to raw log line
         }
-        log(job, "Подмена БД датасетов: " + json);
+        log(job, tr(en, "Подмена БД датасетов: ", "Dataset DB override: ") + json);
     }
 
-    private static String endpointDescription(String endpoint) {
+    private static String endpointDescription(String endpoint, boolean en) {
         return switch (endpoint) {
-            case "dashboard_only" -> "Только дашборд (layout)";
-            case "dashboard" -> "Только дашборды";
-            case "chart" -> "Только чарты";
-            case "dataset" -> "Только датасеты";
-            case "database" -> "Только БД";
-            default -> "Assets (полная перезапись)";
+            case "dashboard_only" -> tr(en, "Только дашборд (layout)", "Dashboard only (layout)");
+            case "dashboard" -> tr(en, "Только дашборды", "Dashboards only");
+            case "chart" -> tr(en, "Только чарты", "Charts only");
+            case "dataset" -> tr(en, "Только датасеты", "Datasets only");
+            case "database" -> tr(en, "Только БД", "DB only");
+            default -> tr(en, "Assets (полная перезапись)", "Assets (full overwrite)");
         };
     }
 
-    private static String endpointScopeNote(String endpoint, boolean removeDb) {
+    private static String endpointScopeNote(String endpoint, boolean removeDb, boolean en) {
         return switch (endpoint) {
-            case "dashboard_only" -> "Чарты, датасеты и БД не включены в импорт — не изменятся";
-            case "dashboard" -> "Чарты, датасеты и БД включены только как зависимости — существующие не перезаписываются";
-            case "chart" -> "Датасеты и БД включены только как зависимости — не перезаписываются";
-            case "dataset" -> "БД включена только как зависимость — не перезаписывается";
-            case "database" -> "Импортируются только подключения БД";
+            case "dashboard_only" -> tr(en,
+                    "Чарты, датасеты и БД не включены в импорт — не изменятся",
+                    "Charts, datasets, and DBs are not included in the import — they will not change");
+            case "dashboard" -> tr(en,
+                    "Чарты, датасеты и БД включены только как зависимости — существующие не перезаписываются",
+                    "Charts, datasets, and DBs are included only as dependencies — existing ones are not overwritten");
+            case "chart" -> tr(en,
+                    "Датасеты и БД включены только как зависимости — не перезаписываются",
+                    "Datasets and DBs are included only as dependencies — they are not overwritten");
+            case "dataset" -> tr(en,
+                    "БД включена только как зависимость — не перезаписывается",
+                    "DB is included only as a dependency — it is not overwritten");
+            case "database" -> tr(en,
+                    "Импортируются только подключения БД",
+                    "Only DB connections are imported");
             default -> removeDb
-                    ? "БД не включены (sparse) — не изменятся"
-                    : "Полная перезапись включённых сущностей";
+                    ? tr(en, "БД не включены (sparse) — не изменятся",
+                    "DBs are not included (sparse) — they will not change")
+                    : tr(en, "Полная перезапись включённых сущностей",
+                    "Full overwrite of included entities");
         };
     }
 

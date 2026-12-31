@@ -15,6 +15,7 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Rejects POST /login from an IP (or for a username) that is temporarily
@@ -90,24 +91,93 @@ public class LoginRateLimitFilter extends OncePerRequestFilter {
             boolean blocked = attempts.isBlocked(ipKey(ip))
                     || (user != null && attempts.isBlocked(userKey(user)));
             if (blocked) {
+                boolean en = "en".equals(resolveLang(request.getHeader("Accept-Language")));
                 response.setStatus(429);
                 response.setContentType(MediaType.TEXT_HTML_VALUE);
                 response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-                response.getWriter().write("""
-                        <!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>Слишком много попыток</title>
-                        <style>body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f6f9;color:#1a1f27;
-                        display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-                        .card{background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:28px;width:360px;text-align:center}
-                        a{color:#1985a0}</style></head><body><div class="card">
-                        <h1 style="font-size:18px">Слишком много неудачных попыток входа</h1>
-                        <p>Попробуйте снова через 15 минут.</p>
-                        <a href="/login.html">На страницу входа</a>
-                        </div></body></html>
-                        """);
+                response.setHeader("Vary", "Accept-Language");
+                response.getWriter().write(rateLimitPage(en));
                 return;
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * Pick Russian or English from an {@code Accept-Language} header. The
+     * highest-ranked supported language (ru/en) wins; ties keep header order.
+     * Missing, malformed, or unsupported headers default to Russian.
+     */
+    static String resolveLang(String acceptLanguage) {
+        if (acceptLanguage == null || acceptLanguage.isBlank()) {
+            return "ru";
+        }
+        String best = null;
+        double bestQ = -1;
+        for (String part : acceptLanguage.split(",")) {
+            String[] pieces = part.split(";");
+            String tag = pieces[0].trim().toLowerCase(Locale.ROOT);
+            if (tag.isEmpty()) {
+                continue;
+            }
+            String lang;
+            if (tag.equals("ru") || tag.startsWith("ru-") || tag.startsWith("ru_")) {
+                lang = "ru";
+            } else if (tag.equals("en") || tag.startsWith("en-") || tag.startsWith("en_")) {
+                lang = "en";
+            } else {
+                continue;
+            }
+            double q = 1.0;
+            for (int i = 1; i < pieces.length; i++) {
+                String p = pieces[i].trim().toLowerCase(Locale.ROOT).replace(" ", "");
+                if (p.startsWith("q=")) {
+                    try {
+                        q = Double.parseDouble(p.substring(2));
+                    } catch (NumberFormatException ignored) {
+                        // malformed weight: keep the default
+                    }
+                }
+            }
+            if (q <= 0) {
+                continue;
+            }
+            if (q > bestQ) {
+                bestQ = q;
+                best = lang;
+            }
+        }
+        return best == null ? "ru" : best;
+    }
+
+    private static String rateLimitPage(boolean en) {
+        String lang = en ? "en" : "ru";
+        String title = en ? "Too many attempts" : "Слишком много попыток";
+        String heading = en
+                ? "Too many failed login attempts"
+                : "Слишком много неудачных попыток входа";
+        String message = en
+                ? "Please try again in 15 minutes."
+                : "Попробуйте снова через 15 минут.";
+        String link = en ? "Back to login" : "На страницу входа";
+        return """
+                <!DOCTYPE html><html lang="%s"><head><meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <meta name="color-scheme" content="light dark">
+                <title>%s</title>
+                <style>
+                :root{--bg:#f4f6f9;--fg:#1a1f27;--card:#ffffff;--border:#dfe3e8;--link:#1985a0}
+                @media (prefers-color-scheme:dark){:root{--bg:#11161d;--fg:#e6edf3;--card:#1a212b;--border:#2c3644;--link:#4fb3cc}}
+                body{font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);
+                display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+                .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:28px;width:360px;text-align:center}
+                a{color:var(--link)}
+                </style></head><body><div class="card">
+                <h1 style="font-size:18px">%s</h1>
+                <p>%s</p>
+                <a href="/login.html">%s</a>
+                </div></body></html>
+                """.formatted(lang, title, heading, message, link);
     }
 
     private boolean isTrusted(String ip) {

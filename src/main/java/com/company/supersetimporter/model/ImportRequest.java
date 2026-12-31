@@ -11,6 +11,8 @@ public class ImportRequest {
     public String username;
     public String password;
     public String profile;
+    /** Job log language: ru (default) | en. */
+    public String lang;
     public List<ArchiveSpec> archives = new ArrayList<>();
 
     public static class ArchiveSpec {

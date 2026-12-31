@@ -65,6 +65,20 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void unauthenticatedSharedAssetsArePublicButApiStillRequiresAuth() throws Exception {
+        mvc.perform(get("/assets/theme.css"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/assets/theme.js"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/assets/i18n.js"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/version"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("unauthorized"));
+    }
+
+    @Test
     void loginPostWithoutCsrfIsForbidden() throws Exception {
         mvc.perform(post("/login")
                         .param("username", "admin")

@@ -68,6 +68,7 @@ public class JobStore {
                         file_name VARCHAR(512),
                         target_name VARCHAR(1000),
                         endpoint VARCHAR(32),
+                        lang VARCHAR(8),
                         sync_columns INTEGER DEFAULT 0,
                         sync_metrics INTEGER DEFAULT 0,
                         selection CLOB,
@@ -84,6 +85,7 @@ public class JobStore {
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS file_name VARCHAR(512)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS target_name VARCHAR(1000)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS endpoint VARCHAR(32)",
+                    "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lang VARCHAR(8)",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_columns INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS sync_metrics INTEGER DEFAULT 0",
                     "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS selection CLOB",
@@ -106,8 +108,8 @@ public class JobStore {
                 MERGE INTO jobs
                     (id, status, base_url, username, password, remove_db, archive_dir,
                      file_name, target_name, endpoint, sync_columns, sync_metrics, selection,
-                     db_overrides, error, log, created_at, started_at, finished_at)
-                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     db_overrides, error, log, created_at, started_at, finished_at, lang)
+                KEY(id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """;
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             bind(ps, job);
@@ -141,6 +143,7 @@ public class JobStore {
         ps.setString(17, truncate(job.getCreatedAt(), 32));
         ps.setString(18, truncate(job.getStartedAt(), 32));
         ps.setString(19, truncate(job.getFinishedAt(), 32));
+        ps.setString(20, truncate(job.getLang(), 8));
     }
 
     public synchronized Job get(String id) {
@@ -193,6 +196,7 @@ public class JobStore {
         job.setTargetName(rs.getString("target_name"));
         String endpoint = rs.getString("endpoint");
         job.setEndpoint(endpoint == null ? "assets" : endpoint);
+        job.setLang(rs.getString("lang"));
         job.setSyncColumns(rs.getInt("sync_columns") == 1);
         job.setSyncMetrics(rs.getInt("sync_metrics") == 1);
         job.setSelectionJson(rs.getString("selection"));

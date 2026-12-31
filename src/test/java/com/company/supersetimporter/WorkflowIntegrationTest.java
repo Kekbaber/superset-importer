@@ -116,6 +116,14 @@ class WorkflowIntegrationTest {
             Job job = waitForFinish(store, jobId);
             assertEquals("DONE", job.getStatus(), job.getError());
             assertEquals("My dash", job.getTargetName());
+            assertEquals("ru", job.getLang());
+            String ruLog = String.join("\n", job.getLog());
+            assertTrue(ruLog.contains("Архивов к импорту: 1"), ruLog);
+            assertFalse(ruLog.contains("Mode:"), ruLog);
+            assertTrue(ruLog.contains("Режим: Assets (полная перезапись) | архив: dash.zip"), ruLog);
+            assertTrue(ruLog.contains("Объект: My dash"), ruLog);
+            assertTrue(ruLog.contains("Дашборд \"My dash\": новый — будет создан"), ruLog);
+            assertTrue(ruLog.contains("Полная перезапись включённых сущностей"), ruLog);
             List<Map<String, Object>> history = controller.jobs(50);
             assertEquals(1, history.size());
             assertEquals("DONE", history.get(0).get("status"));
@@ -142,6 +150,97 @@ class WorkflowIntegrationTest {
             store.close();
             server.stop(0);
         }
+    }
+
+    @Test
+    void englishImportRequestLocalizesLogsAndDescriptions() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+            int status = 200;
+            String body;
+            if (path.equals("/api/v1/security/login") && method.equals("POST")) {
+                body = "{\"access_token\":\"tok\"}";
+            } else if (path.equals("/api/v1/security/csrf_token/")) {
+                body = "{\"result\":\"csrf\"}";
+            } else if (path.endsWith("/import/") && method.equals("POST")) {
+                exchange.getRequestBody().readAllBytes();
+                body = "{\"message\":\"OK\"}";
+            } else if (path.startsWith("/api/v1/chart/")) {
+                status = 404;
+                body = "{}";
+            } else {
+                body = "{\"result\":[],\"ids\":[]}";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        ProfileStore profileStore = new ProfileStore(tmp.resolve("profiles.json").toString(), crypto);
+        ImporterController controller = new ImporterController(
+                profileStore, queue, archiveService, compareService);
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            ArchivePreview preview = archiveService.storeAndPreview(List.of(
+                    new MockMultipartFile("files", "dash.zip", "application/zip",
+                            sampleZip()))).get(0);
+
+            ImportRequest importReq = new ImportRequest();
+            importReq.baseUrl = baseUrl;
+            importReq.username = "admin";
+            importReq.password = "secret";
+            importReq.lang = "en";
+            ImportRequest.ArchiveSpec importSpec = new ImportRequest.ArchiveSpec();
+            importSpec.uploadId = preview.uploadId();
+            importSpec.endpoint = "assets";
+            importSpec.removeDb = false;
+            importSpec.selection.dashboards = List.of("dash-1");
+            importReq.archives = List.of(importSpec);
+            ResponseEntity<Map<String, Object>> response = controller.importJob(importReq);
+            assertEquals(202, response.getStatusCode().value());
+            String jobId = (String) ((List<?>) response.getBody().get("jobIds")).get(0);
+
+            Job job = waitForFinish(store, jobId);
+            assertEquals("DONE", job.getStatus(), job.getError());
+            assertEquals("en", job.getLang());
+            assertEquals("en", controller.job(jobId, 0).get("lang"));
+            String log = String.join("\n", job.getLog());
+            assertTrue(log.contains("Archives to import: 1"), log);
+            assertTrue(log.contains("Logging in to " + baseUrl + " ..."), log);
+            assertTrue(log.contains("Login complete"), log);
+            assertTrue(log.contains("CSRF token received"), log);
+            assertTrue(log.contains("Mode: Assets (full overwrite) | archive: dash.zip"), log);
+            assertTrue(log.contains("Target: My dash"), log);
+            assertTrue(log.contains("Dashboard \"My dash\": new — will be created"), log);
+            assertTrue(log.contains("Chart \"C1\": new — will be created"), log);
+            assertTrue(log.contains("Dataset \"t1\": new — will be created"), log);
+            assertTrue(log.contains("DB \"mydb\": new — will be created"), log);
+            assertTrue(log.contains("Full overwrite of included entities"), log);
+            assertTrue(log.contains("OK: dash.zip"), log);
+            assertFalse(hasCyrillic(log), log);
+        } finally {
+            queue.shutdown();
+            store.close();
+            server.stop(0);
+        }
+    }
+
+    private static boolean hasCyrillic(String text) {
+        return text.codePoints().anyMatch(c -> c >= 0x0400 && c <= 0x04FF);
     }
 
     private Job waitForFinish(JobStore store, String id) throws InterruptedException {

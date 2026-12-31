@@ -195,7 +195,7 @@ public class SecurityConfig {
                         .csrfTokenRequestHandler(handler))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(entryPoint))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/login.html", "/login", "/error").permitAll()
+                        .requestMatchers("/login.html", "/login", "/error", "/assets/**").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form
                         .loginPage("/login.html")

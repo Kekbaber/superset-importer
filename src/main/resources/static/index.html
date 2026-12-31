@@ -4,8 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Superset Importer</title>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <script src="/assets/theme.js"></script>
+    <script src="/assets/i18n.js"></script>
     <style>
-        :root { --bg:#f4f6f9; --panel:#fff; --border:#dfe3e8; --text:#1a1f27; --muted:#667085; --accent:#1985a0; --ok:#1d8a4f; --err:#b3261e; }
         * { box-sizing:border-box; }
         body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
         .wrap { max-width:1000px; margin:20px auto; padding:0 16px; }
@@ -15,51 +17,54 @@
         .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
         .archive-card { border-top:3px solid var(--accent); }
         .archive-drop { transition:border-color .15s, background .15s, box-shadow .15s; }
-        .archive-drop.drag-over { border-color:var(--accent); background:#eef7fa; box-shadow:0 0 0 2px rgba(25,133,160,.15); }
+        .archive-drop.drag-over { border-color:var(--drop-border); background:var(--drop-bg); box-shadow:0 0 0 2px var(--drop-ring); }
         .dropzone { border:2px dashed var(--border); border-radius:8px; padding:14px 16px; text-align:center; color:var(--muted); font-size:13px; cursor:pointer; margin-bottom:10px; user-select:none; transition:border-color .15s, color .15s, background .15s; }
         .dropzone:hover, .dropzone:focus { border-color:var(--accent); color:var(--text); outline:none; }
-        .archive-drop.drag-over .dropzone { border-color:var(--accent); color:var(--accent); background:#fff; }
+        .archive-drop.drag-over .dropzone { border-color:var(--drop-border); color:var(--accent); background:var(--dropzone-active-bg); }
         .dropzone strong { color:var(--accent); }
-        .spinner { display:inline-block; width:10px; height:10px; border:2px solid #cfd6dd;
+        .spinner { display:inline-block; width:10px; height:10px; border:2px solid var(--spinner-track);
             border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite;
             vertical-align:middle; margin-right:5px; }
         @keyframes spin { to { transform:rotate(360deg); } }
         .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
         label { color:var(--muted); font-size:13px; min-width:70px; }
-        input[type=text], input[type=password], select { padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
+        input[type=text], input[type=password], select { padding:8px 10px; border:1px solid var(--input-border); border-radius:6px; font-size:14px; background:var(--input-bg); color:var(--input-text); }
         input[type=text].wide { flex:1; min-width:220px; }
-        button { padding:8px 14px; border:1px solid var(--border); border-radius:6px; background:#fff; cursor:pointer; font-size:14px; }
-        button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+        button { padding:8px 14px; border:1px solid var(--button-border); border-radius:6px; background:var(--button-bg); color:var(--button-text); cursor:pointer; font-size:14px; }
+        button.primary { background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); }
         button:disabled { opacity:.5; cursor:not-allowed; }
         button.mini { padding:2px 8px; font-size:12px; }
         .files { list-style:none; padding:0; margin:8px 0; }
         .check { display:flex; gap:6px; align-items:center; font-size:14px; margin-bottom:6px; }
         .check-inline { display:flex; gap:6px; align-items:center; font-size:13px; min-width:auto; color:var(--text); }
-        #log { background:#111; color:#d7e2ee; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
+        #log { background:var(--log-bg); color:var(--log-fg); font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
         .profile-summary { font-size:13px; color:var(--muted); margin:4px 0 2px 0; word-break:break-word; }
-        .profile-summary.dirty { color:#a05a00; }
+        .profile-summary.dirty { color:var(--warn-text); }
         .log-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
         .log-title { color:var(--muted); font-size:13px; font-weight:600; margin-right:auto; }
         .log-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
         .log-actions button { padding:3px 9px; font-size:12px; }
         .log-actions label { min-width:0; display:inline-flex; gap:5px; align-items:center; font-size:12px; color:var(--text); cursor:pointer; }
         .log-actions input { margin:0; }
-        #logCard.log-expanded { position:fixed; inset:16px; z-index:1000; margin:0; display:flex; flex-direction:column; box-shadow:0 10px 40px rgba(0,0,0,.3); }
+        #logCard.log-expanded { position:fixed; inset:16px; z-index:1000; margin:0; display:flex; flex-direction:column; box-shadow:var(--shadow-strong); }
         #logCard.log-expanded #log { flex:1; min-height:0; max-height:none; }
         body.log-expanded-open { overflow:hidden; }
         .hint { color:var(--muted); font-size:12px; }
         table.hist { width:100%; border-collapse:collapse; font-size:13px; }
         table.hist th, table.hist td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
-        .badge { padding:2px 8px; border-radius:10px; font-size:11px; color:#fff; }
-        .b-DONE { background:var(--ok); } .b-ERROR { background:var(--err); }
-        .b-RUNNING { background:var(--accent); } .b-QUEUED { background:#8a8f98; } .b-INTERRUPTED { background:#8a8f98; }
+        .badge { padding:2px 8px; border-radius:10px; font-size:11px; }
+        .b-DONE { background:var(--badge-done-bg); color:var(--badge-done-fg); }
+        .b-ERROR { background:var(--badge-error-bg); color:var(--badge-error-fg); }
+        .b-RUNNING { background:var(--badge-running-bg); color:var(--badge-running-fg); }
+        .b-QUEUED { background:var(--badge-queued-bg); color:var(--badge-queued-fg); }
+        .b-INTERRUPTED { background:var(--badge-interrupted-bg); color:var(--badge-interrupted-fg); }
         .hist-actions { white-space:nowrap; }
         .hist-actions button { padding:3px 8px; font-size:12px; }
         .menu-toggle { padding:3px 10px !important; font-size:15px !important; line-height:1.1; }
-        .menu { position:fixed; z-index:2000; min-width:230px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:4px; }
+        .menu { position:fixed; z-index:2000; min-width:230px; background:var(--menu-bg); border:1px solid var(--border); border-radius:8px; box-shadow:var(--menu-shadow); padding:4px; }
         .menu[hidden] { display:none; }
-        .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; border-radius:5px; padding:7px 10px; font-size:13px; white-space:nowrap; }
-        .menu button:hover:not(:disabled) { background:#eef4f7; }
+        .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; border-radius:5px; padding:7px 10px; font-size:13px; color:var(--text); white-space:nowrap; }
+        .menu button:hover:not(:disabled) { background:var(--menu-hover); }
         .menu-sep { height:1px; background:var(--border); margin:4px 2px; }
         .status-line { color:var(--muted); font-size:13px; margin-bottom:6px; }
         .arc-head { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
@@ -73,15 +78,17 @@
         .tree-item label { min-width:0; color:var(--text); display:block; }
         .opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
         .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
-        .dot-NEW { background:#1d8a4f; } .dot-SAME { background:#b8bec8; } .dot-CHANGED { background:#f08c00; }
+        .dot-NEW { background:var(--dot-new); }
+        .dot-SAME { background:var(--dot-same); }
+        .dot-CHANGED { background:var(--dot-changed); }
         .tree-item .st-label { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; white-space:nowrap; }
         .tree-item .st-label[hidden] { display:none; }
-        .tree-item.st-NEW { background:#eef8f1; border-left-color:#1d8a4f; }
-        .tree-item.st-NEW .st-label { background:#1d8a4f; color:#fff; }
-        .tree-item.st-SAME { background:#fafbfc; border-left-color:#c5cbd3; }
-        .tree-item.st-SAME .st-label { background:#e6e9ee; color:#4a5361; }
-        .tree-item.st-CHANGED { background:#fff6e8; border-left-color:#f08c00; }
-        .tree-item.st-CHANGED .st-label { background:#f08c00; color:#fff; }
+        .tree-item.st-NEW { background:var(--tree-new-bg); border-left-color:var(--tree-new-border); }
+        .tree-item.st-NEW .st-label { background:var(--tree-new-label-bg); color:var(--tree-new-label-fg); }
+        .tree-item.st-SAME { background:var(--tree-same-bg); border-left-color:var(--tree-same-border); }
+        .tree-item.st-SAME .st-label { background:var(--tree-same-label-bg); color:var(--tree-same-label-fg); }
+        .tree-item.st-CHANGED { background:var(--tree-changed-bg); border-left-color:var(--tree-changed-border); }
+        .tree-item.st-CHANGED .st-label { background:var(--tree-changed-label-bg); color:var(--tree-changed-label-fg); }
         .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); align-items:center; margin-left:auto; }
         .legend span { display:inline-flex; align-items:center; gap:5px; }
         .legend .dot { margin-top:0; }
@@ -92,15 +99,19 @@
         .db-map-row .db-source .sub { color:var(--muted); font-size:11px; }
         .db-map-row select { max-width:330px; }
         .db-map-row input[type=text] { width:150px; font-size:13px; padding:6px 8px; }
-        .db-map-row input[type=text]:disabled { background:#f4f6f9; color:var(--muted); }
+        .db-map-row input[type=text]:disabled { background:var(--input-disabled-bg); color:var(--input-disabled-fg); }
         .db-map .hint { margin-top:6px; }
         .head-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-        .modal-backdrop { position:fixed; inset:0; z-index:3000; background:rgba(16,24,40,.45); display:flex; align-items:center; justify-content:center; padding:16px; }
+        .icon-btn.lang-btn { font-size:12px; font-weight:600; letter-spacing:.02em; }
+        .modal-backdrop { position:fixed; inset:0; z-index:3000; background:var(--overlay); display:flex; align-items:center; justify-content:center; padding:16px; }
         .modal-backdrop[hidden] { display:none; }
-        .modal-card { background:#fff; border-radius:10px; width:min(780px, 100%); max-height:min(86vh, 900px); display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,.28); }
+        .modal-card { background:var(--panel); border-radius:10px; width:min(780px, 100%); max-height:min(86vh, 900px); display:flex; flex-direction:column; box-shadow:var(--shadow-strong); }
         .modal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); }
         .modal-title { font-size:16px; font-weight:600; }
         .modal-body { padding:14px 16px 18px; overflow-y:auto; }
+        .changelog-footer { padding:10px 16px; border-top:1px solid var(--border); font-size:13px; }
+        .changelog-footer a { color:var(--accent); text-decoration:none; }
+        .changelog-footer a:hover { text-decoration:underline; }
         .changelog-entry { padding:12px 0; border-bottom:1px solid var(--border); }
         .changelog-entry:first-child { padding-top:0; }
         .changelog-entry:last-child { border-bottom:0; padding-bottom:0; }
@@ -110,13 +121,13 @@
         .changelog-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
         .changelog-list li { display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.35; }
         .ch-badge { flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:8px; white-space:nowrap; margin-top:1px; }
-        .ch-added { background:#e7f6ec; color:#1d6b3f; }
-        .ch-changed { background:#eef4f7; color:#196b80; }
-        .ch-fixed { background:#fff3e0; color:#9a5a00; }
-        .ch-security { background:#fdecec; color:#a3261e; }
-        .ch-removed { background:#f1f2f4; color:#5a6472; }
-        .ch-current { background:var(--accent); color:#fff; }
-        .ch-unreleased { background:#fff3e0; color:#9a5a00; }
+        .ch-added { background:var(--ch-added-bg); color:var(--ch-added-fg); }
+        .ch-changed { background:var(--ch-changed-bg); color:var(--ch-changed-fg); }
+        .ch-fixed { background:var(--ch-fixed-bg); color:var(--ch-fixed-fg); }
+        .ch-security { background:var(--ch-security-bg); color:var(--ch-security-fg); }
+        .ch-removed { background:var(--ch-removed-bg); color:var(--ch-removed-fg); }
+        .ch-current { background:var(--ch-current-bg); color:var(--ch-current-fg); }
+        .ch-unreleased { background:var(--ch-unreleased-bg); color:var(--ch-unreleased-fg); }
     </style>
 </head>
 <body>
@@ -124,35 +135,37 @@
     <div class="head">
         <h1>Superset Importer <span class="ver" id="version"></span></h1>
         <div class="head-actions">
-            <button id="changelogBtn" type="button">Что изменилось</button>
-            <button id="logoutBtn">Выйти</button>
+            <button id="langBtn" type="button" class="icon-btn lang-btn">RU</button>
+            <button id="themeBtn" type="button" class="icon-btn">◐</button>
+            <button id="changelogBtn" type="button" data-i18n="static.changelogBtn">Что изменилось</button>
+            <button id="logoutBtn" data-i18n="static.logoutBtn">Выйти</button>
         </div>
     </div>
 
     <div class="card" id="profileCard">
         <div class="row">
-            <label>Профиль</label>
+            <label data-i18n="static.profile">Профиль</label>
             <select id="profileSelect" style="min-width:180px"></select>
-            <button id="profileToggleBtn" type="button" aria-expanded="true" aria-controls="profileDetails">Свернуть ▴</button>
-            <button id="deleteBtn">Удалить</button>
+            <button id="profileToggleBtn" type="button" aria-expanded="true" aria-controls="profileDetails" data-i18n="profile.collapse">Свернуть ▴</button>
+            <button id="deleteBtn" data-i18n="static.delete">Удалить</button>
         </div>
         <div class="profile-summary" id="profileSummary" hidden></div>
         <div id="profileDetails">
             <div class="row">
-                <label>Имя</label>
-                <input type="text" id="name" placeholder="имя профиля" style="min-width:180px">
-                <button id="saveBtn">Сохранить профиль</button>
-                <button id="resetProfileBtn">Очистить</button>
+                <label data-i18n="static.name">Имя</label>
+                <input type="text" id="name" placeholder="имя профиля" data-i18n-placeholder="static.namePlaceholder" style="min-width:180px">
+                <button id="saveBtn" data-i18n="static.saveProfile">Сохранить профиль</button>
+                <button id="resetProfileBtn" data-i18n="static.clear">Очистить</button>
             </div>
             <div class="hint" id="profileHint" style="margin:-4px 0 10px 0"></div>
             <div class="row">
-                <label>base URL</label>
+                <label data-i18n="static.baseUrl">base URL</label>
                 <input type="text" id="baseUrl" class="wide" placeholder="http://host:8088">
             </div>
             <div class="row">
-                <label>Логин</label>
+                <label data-i18n="static.login">Логин</label>
                 <input type="text" id="username" style="min-width:160px">
-                <label style="min-width:auto">Пароль</label>
+                <label style="min-width:auto" data-i18n="static.password">Пароль</label>
                 <input type="password" id="password" style="min-width:160px">
             </div>
         </div>
@@ -160,18 +173,18 @@
 
     <div class="card archive-drop" id="archiveDropCard">
         <div class="row">
-            <label>Архивы</label>
+            <label data-i18n="static.archives">Архивы</label>
             <input type="file" id="fileInput" multiple accept=".zip">
-            <button id="clearBtn">Очистить</button>
+            <button id="clearBtn" data-i18n="static.clear">Очистить</button>
         </div>
-        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Добавить ZIP-архивы перетаскиванием или выбором файлов">
-            Перетащите ZIP-архивы сюда или <strong>выберите файлы</strong>
+        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Добавить ZIP-архивы перетаскиванием или выбором файлов" data-i18n-aria-label="static.dropzoneAria">
+            <span data-i18n="static.dropPrefix">Перетащите ZIP-архивы сюда или</span> <strong data-i18n="static.dropStrong">выберите файлы</strong>
         </div>
         <div class="row">
             <span class="legend">
-                <span><i class="dot dot-NEW"></i> новый</span>
-                <span><i class="dot dot-SAME"></i> совпадает</span>
-                <span><i class="dot dot-CHANGED"></i> изменится</span>
+                <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
+                <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
+                <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
                 <span id="compareInfo" class="hint"></span>
             </span>
         </div>
@@ -181,55 +194,442 @@
     <div id="archives"></div>
 
     <div class="card">
-        <button class="primary" id="importBtn">Импортировать</button>
+        <button class="primary" id="importBtn" data-i18n="static.importBtn">Импортировать</button>
         <div class="status-line" id="statusLine" style="margin-top:8px"></div>
     </div>
 
     <div class="card" id="logCard">
         <div class="log-head">
-            <div class="log-title" id="logTitle">Лог:</div>
+            <div class="log-title" id="logTitle" data-i18n="log.titleCurrent">Лог: текущий импорт</div>
             <div class="log-actions">
-                <button id="logLiveBtn" hidden>К текущему импорту</button>
-                <button id="logBottomBtn" title="Прокрутить в конец">Вниз</button>
-                <label title="Автоматически прокручивать лог вниз, когда вы в конце"><input type="checkbox" id="logFollow" checked> Автопрокрутка</label>
-                <button id="logCopyBtn">Копировать</button>
-                <button id="logDownloadBtn">Скачать</button>
-                <button id="logExpandBtn">Развернуть</button>
+                <button id="logLiveBtn" hidden data-i18n="log.liveBtn">К текущему импорту</button>
+                <button id="logBottomBtn" title="Прокрутить в конец" data-i18n="log.bottom" data-i18n-title="log.bottomTitle">Вниз</button>
+                <label title="Автоматически прокручивать лог вниз, когда вы в конце" data-i18n-title="log.followTitle"><input type="checkbox" id="logFollow" checked> <span data-i18n="log.follow">Автопрокрутка</span></label>
+                <button id="logCopyBtn" data-i18n="log.copy">Копировать</button>
+                <button id="logDownloadBtn" data-i18n="log.download">Скачать</button>
+                <button id="logExpandBtn" data-i18n="log.expand">Развернуть</button>
             </div>
         </div>
         <div id="log"></div>
     </div>
 
     <div class="card">
-        <div class="hint" style="margin-bottom:6px">История:</div>
+        <div class="hint" style="margin-bottom:6px" data-i18n="history.heading">История:</div>
         <table class="hist" id="histTable">
-            <thead><tr><th>Время</th><th>Статус</th><th>Объект</th><th>Архив</th><th>Тип</th><th>base URL</th><th>Действия</th></tr></thead>
+            <thead><tr><th data-i18n="history.headers.time">Время</th><th data-i18n="history.headers.status">Статус</th><th data-i18n="history.headers.target">Объект</th><th data-i18n="history.headers.archive">Архив</th><th data-i18n="history.headers.type">Тип</th><th data-i18n="history.headers.baseUrl">base URL</th><th data-i18n="history.headers.actions">Действия</th></tr></thead>
             <tbody></tbody>
         </table>
     </div>
 </div>
 <div id="histMenu" class="menu" role="menu" hidden>
-    <button data-action="log" role="menuitem">Открыть лог</button>
-    <button data-action="retry" role="menuitem">Повторить</button>
+    <button data-action="log" role="menuitem" data-i18n="history.menu.log">Открыть лог</button>
+    <button data-action="retry" role="menuitem" data-i18n="history.menu.retry">Повторить</button>
     <div class="menu-sep"></div>
-    <button data-action="download" role="menuitem">Скачать отправленный ZIP</button>
-    <button data-action="downloadSource" role="menuitem">Скачать оригинал</button>
-    <button data-action="reuse" role="menuitem">Настроить заново</button>
+    <button data-action="download" role="menuitem" data-i18n="history.menu.download">Скачать отправленный ZIP</button>
+    <button data-action="downloadSource" role="menuitem" data-i18n="history.menu.downloadSource">Скачать оригинал</button>
+    <button data-action="reuse" role="menuitem" data-i18n="history.menu.reuse">Настроить заново</button>
 </div>
 <div id="changelogModal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="changelogTitle">
         <div class="modal-head">
             <div>
-                <div class="modal-title" id="changelogTitle">Что изменилось</div>
+                <div class="modal-title" id="changelogTitle" data-i18n="changelog.title">Что изменилось</div>
                 <div class="hint" id="changelogSub"></div>
             </div>
-            <button type="button" id="changelogClose" class="mini" aria-label="Закрыть">✕</button>
+            <button type="button" id="changelogClose" class="mini" aria-label="Закрыть" data-i18n-aria-label="changelog.close">✕</button>
         </div>
         <div id="changelogBody" class="modal-body"></div>
+        <div class="changelog-footer">
+            <a href="https://github.com/Kekbaber/superset-importer" target="_blank" rel="noopener" data-i18n="changelog.github">Исходный код и релизы на GitHub</a>
+        </div>
     </div>
 </div>
 
 <script>
+    const t = (key, params) => SII18n.t(key, params);
+
+    SII18n.registerMessages('ru', {
+        'static.profile': 'Профиль',
+        'static.delete': 'Удалить',
+        'static.name': 'Имя',
+        'static.namePlaceholder': 'имя профиля',
+        'static.saveProfile': 'Сохранить профиль',
+        'static.clear': 'Очистить',
+        'static.baseUrl': 'base URL',
+        'static.login': 'Логин',
+        'static.password': 'Пароль',
+        'static.archives': 'Архивы',
+        'static.dropPrefix': 'Перетащите ZIP-архивы сюда или',
+        'static.dropStrong': 'выберите файлы',
+        'static.dropzoneAria': 'Добавить ZIP-архивы перетаскиванием или выбором файлов',
+        'static.changelogBtn': 'Что изменилось',
+        'static.logoutBtn': 'Выйти',
+        'static.importBtn': 'Импортировать',
+
+        'header.langSwitchToEn': 'Переключить на English',
+        'header.langSwitchToRu': 'Переключить на русский',
+
+        'theme.modeLight': 'светлая',
+        'theme.modeDark': 'тёмная',
+        'theme.titleLight': 'Тема: светлая — переключить на тёмную',
+        'theme.titleDark': 'Тема: тёмная — переключить на системную',
+        'theme.titleSystem': 'Тема: системная (сейчас {resolved}) — переключить на светлую',
+
+        'profile.placeholder': '— выберите —',
+        'profile.passwordSavedPlaceholder': 'сохранён — оставьте пустым',
+        'profile.passwordPlaceholder': 'пароль',
+        'profile.collapse': 'Свернуть ▴',
+        'profile.edit': 'Изменить ▾',
+        'profile.summaryExisting': 'Профиль «{name}»',
+        'profile.summaryNew': 'Новый профиль «{name}»',
+        'profile.summaryNone': 'Профиль не выбран — нажмите «Изменить», чтобы заполнить данные',
+        'profile.summaryDirtySuffix': ' · есть несохранённые изменения',
+        'profile.hintDirty': 'Редактируется профиль «{name}» — изменённые данные не сохранены, нажмите «Сохранить профиль»',
+        'profile.hintLoaded': 'Редактируется профиль «{name}»: измените имя, чтобы переименовать, или нажмите «Очистить», чтобы создать новый',
+        'profile.hintNew': 'Новый профиль — заполните поля и нажмите «Сохранить профиль»',
+        'profile.deleteConfirm': "Удалить профиль '{name}'?",
+
+        'archive.waitAnalyzing': 'Дождитесь завершения анализа текущих архивов',
+        'archive.needZip': 'Нужны файлы .zip',
+        'archive.analyzing': 'Анализ архивов...',
+        'archive.untitled': '(без названия)',
+        'archive.chartsCount': 'чартов: {count}',
+        'archive.dbPrefix': 'БД',
+        'archive.removeDb': 'не трогать БД (sparse)',
+        'archive.removeDbOverrideTitle': 'При выбранной подмене БД импорт всегда идёт в sparse-режиме',
+        'archive.remapDb': 'привязать датасеты к БД цели',
+        'archive.remapDbTitle': 'Если датасет с таким UUID уже есть на сервере в другой БД — привязать его к БД, catalog и schema целевого сервера',
+        'archive.noEntities': 'В архиве нет выбранных типов сущностей',
+        'archive.fileMeta': '{size} КБ · metadata type: {type}',
+        'archive.endpointLabel': 'Эндпоинт:',
+
+        'endpoint.assets.label': 'Assets (полная перезапись)',
+        'endpoint.assets.hint': 'Полная перезапись: выбранные дашборды, чарты, датасеты (и БД, если не включено «не трогать БД»).',
+        'endpoint.dashboard.label': 'Только дашборды',
+        'endpoint.dashboard.hint': 'Обновляет только дашборды (/dashboard/import/); существующие чарты и датасеты не перезаписываются, отсутствующие создаются из архива.',
+        'endpoint.dashboard_only.label': 'Только дашборд (layout)',
+        'endpoint.dashboard_only.hint': 'Обновляет только сам дашборд (layout, метаданные, фильтры). Существующие на сервере чарты и датасеты переиспользуются по UUID; удалённые с дашборда чарты отвязываются.',
+        'endpoint.chart.label': 'Только чарты',
+        'endpoint.chart.hint': 'Обновляет только чарты; датасеты и БД не перезаписываются (включаются только как зависимости).',
+        'endpoint.dataset.label': 'Только датасеты',
+        'endpoint.dataset.hint': 'Обновляет только датасеты (опции sync_columns / sync_metrics); БД не перезаписывается.',
+        'endpoint.database.label': 'Только БД',
+        'endpoint.database.hint': 'Обновляет только подключения БД из архива.',
+
+        'group.dashboards': 'Дашборды',
+        'group.charts': 'Чарты',
+        'group.datasets': 'Датасеты',
+        'group.databases': 'Базы данных',
+
+        'status.NEW.title': 'Новый — будет создан',
+        'status.SAME.title': 'Совпадает с сервером',
+        'status.CHANGED.title': 'Изменится — будет перезаписан',
+        'status.NEW.label': 'новый',
+        'status.SAME.label': 'совпадает',
+        'status.CHANGED.label': 'изменится',
+
+        'jobStatus.DONE': 'Готово',
+        'jobStatus.ERROR': 'Ошибка',
+        'jobStatus.RUNNING': 'Выполняется',
+        'jobStatus.QUEUED': 'В очереди',
+        'jobStatus.INTERRUPTED': 'Прервано',
+
+        'compare.needCredentials': 'укажите base URL, логин и пароль (или выберите профиль) — статусы появятся автоматически',
+        'compare.loading': 'сравнение с сервером...',
+        'compare.counts': 'новых {newCount}, совпадает {sameCount}, изменится {changedCount}',
+
+        'dbmap.asInArchive': 'как в архиве (по UUID из архива)',
+        'dbmap.missingOption': '{uuid} (нет в списке)',
+        'dbmap.archiveDb': 'БД из архива',
+        'dbmap.targetTitle': 'Выберите существующую БД на целевом Superset',
+        'dbmap.catalogPlaceholder': 'catalog (по умолчанию целевой БД)',
+        'dbmap.schemaPlaceholder': 'schema (по умолчанию целевой БД)',
+        'dbmap.emptyList': 'Список БД цели пуст — проверьте права пользователя Superset.',
+        'dbmap.listAfterCredentials': 'Список БД цели загрузится после указания профиля/логина и пароля.',
+        'dbmap.title': 'БД датасетов на целевом сервере',
+        'dbmap.refresh': 'Обновить список БД',
+        'dbmap.hint': 'Подмена привязывает датасеты к выбранной существующей БД цели без импорта БД из архива (sparse). Пусто — оставить UUID из архива. Catalog/schema необязательны: для нового датасета пустые значения означают значения по умолчанию целевой БД, для существующего — текущие значения на сервере. Значения из архива при смене БД не переносятся.',
+
+        'import.overrideConfirm': 'Внимание: выбрана подмена БД для датасетов ({list}).\nДатасеты будут привязаны к выбранным существующим БД цели, БД из архива не импортируются (sparse).\nПродолжить?',
+        'import.confirm': 'Импортировать архивов: {count} на {target}? Существующие сущности будут перезаписаны.',
+        'import.queuing': 'Постановка в очередь...',
+        'import.inQueue': 'В очереди: {count} задач(и)',
+        'import.finishedCount': 'Завершено {done} из {total}',
+
+        'log.titleCurrent': 'Лог: текущий импорт',
+        'log.liveBtn': 'К текущему импорту',
+        'log.bottom': 'Вниз',
+        'log.bottomTitle': 'Прокрутить в конец',
+        'log.follow': 'Автопрокрутка',
+        'log.followTitle': 'Автоматически прокручивать лог вниз, когда вы в конце',
+        'log.copy': 'Копировать',
+        'log.copied': 'Скопировано',
+        'log.copyFailed': 'Не удалось',
+        'log.download': 'Скачать',
+        'log.expand': 'Развернуть',
+        'log.collapse': 'Свернуть',
+        'log.jobLoading': 'Лог задачи {id} (загрузка…)',
+        'log.jobTitle': 'Лог задачи {id} ({status})',
+        'log.jobLogLoadError': 'Не удалось загрузить лог: {error}',
+
+        'log.profileReset': 'Форма профиля очищена — можно создать новый профиль',
+        'log.profileSaveError': 'Ошибка сохранения профиля: {error}',
+        'log.profileNameRequired': 'Укажите имя профиля',
+        'log.profileBaseUrlRequired': 'Укажите base URL',
+        'log.profileLoginRequired': 'Укажите логин',
+        'log.profileExistsEdit': "Профиль с именем '{name}' уже существует — выберите его в списке для редактирования или укажите другое имя",
+        'log.profilePasswordRequired': 'Для нового профиля укажите пароль',
+        'log.profileExistsRename': "Профиль с именем '{name}' уже существует — укажите другое имя",
+        'log.profileRenamed': "Профиль '{oldName}' переименован в '{newName}'",
+        'log.profileUpdated': "Профиль '{name}' обновлён",
+        'log.profileCreated': "Профиль '{name}' создан",
+        'log.profileDeleted': "Профиль '{name}' удалён",
+        'log.skippedNonZip': 'Пропущены не-ZIP файлы: {files}',
+        'log.analyzeError': 'Ошибка анализа: {error}',
+        'log.analyzedCount': 'Проанализировано архивов: {count}',
+        'log.requestError': 'Ошибка запроса: {error}',
+        'log.targetDbsLoadError': 'Не удалось загрузить список БД цели: {error}',
+        'log.targetDbsRequestError': 'Ошибка загрузки списка БД цели: {error}',
+        'log.compareError': 'Ошибка сравнения: {error}',
+        'log.compareRequestError': 'Ошибка запроса сравнения: {error}',
+        'log.noArchives': 'Не выбрано ни одного архива',
+        'log.importError': 'Ошибка: {error}',
+        'log.jobDone': '✅ {name} — {status}',
+        'log.jobFailed': '❌ {name} — {status}{error}',
+        'log.downloadError': 'Ошибка скачивания: {error}',
+        'log.reuseError': 'Ошибка возврата архива: {error}',
+        'log.archiveReused': 'Архив «{name}» добавлен из истории — выберите параметры и импортируйте',
+        'log.retryError': 'Ошибка повтора: {error}',
+        'log.jobRetried': 'Задача повторена, новый id: {id}',
+
+        'history.heading': 'История:',
+        'history.headers.time': 'Время',
+        'history.headers.status': 'Статус',
+        'history.headers.target': 'Объект',
+        'history.headers.archive': 'Архив',
+        'history.headers.type': 'Тип',
+        'history.headers.baseUrl': 'base URL',
+        'history.headers.actions': 'Действия',
+        'history.actions': 'Действия',
+        'history.menu.log': 'Открыть лог',
+        'history.menu.retry': 'Повторить',
+        'history.menu.download': 'Скачать отправленный ZIP',
+        'history.menu.downloadSource': 'Скачать оригинал',
+        'history.menu.reuse': 'Настроить заново',
+        'history.menu.retryActive': 'Задача ещё выполняется',
+        'history.menu.archiveRemoved': 'Архив задачи удалён',
+        'history.menu.sourceMissing': 'Оригинал архива не сохранён или удалён',
+        'history.jobStatus': 'Задача {id} — {status}',
+
+        'changelog.title': 'Что изменилось',
+        'changelog.currentVersion': 'Текущая версия: v{version}',
+        'changelog.loading': 'загрузка...',
+        'changelog.loadError': 'Не удалось загрузить список изменений: {error}',
+        'changelog.error': 'Ошибка загрузки: {error}',
+        'changelog.empty': 'История изменений пока пуста.',
+        'changelog.currentBadge': 'текущая',
+        'changelog.unreleasedBadge': 'в разработке',
+        'changelog.type.added': 'Добавлено',
+        'changelog.type.changed': 'Изменено',
+        'changelog.type.fixed': 'Исправлено',
+        'changelog.type.security': 'Безопасность',
+        'changelog.type.removed': 'Удалено',
+        'changelog.type.other': 'Изменение',
+        'changelog.close': 'Закрыть',
+        'changelog.github': 'Исходный код и релизы на GitHub'
+    });
+
+    SII18n.registerMessages('en', {
+        'static.profile': 'Profile',
+        'static.delete': 'Delete',
+        'static.name': 'Name',
+        'static.namePlaceholder': 'profile name',
+        'static.saveProfile': 'Save profile',
+        'static.clear': 'Clear',
+        'static.baseUrl': 'base URL',
+        'static.login': 'Login',
+        'static.password': 'Password',
+        'static.archives': 'Archives',
+        'static.dropPrefix': 'Drag ZIP archives here or',
+        'static.dropStrong': 'choose files',
+        'static.dropzoneAria': 'Add ZIP archives by dragging or selecting files',
+        'static.changelogBtn': "What's changed",
+        'static.logoutBtn': 'Log out',
+        'static.importBtn': 'Import',
+
+        'header.langSwitchToEn': 'Switch to English',
+        'header.langSwitchToRu': 'Switch to Russian',
+
+        'theme.modeLight': 'light',
+        'theme.modeDark': 'dark',
+        'theme.titleLight': 'Theme: light — switch to dark',
+        'theme.titleDark': 'Theme: dark — switch to system',
+        'theme.titleSystem': 'Theme: system (currently {resolved}) — switch to light',
+
+        'profile.placeholder': '— select —',
+        'profile.passwordSavedPlaceholder': 'saved — leave blank',
+        'profile.passwordPlaceholder': 'password',
+        'profile.collapse': 'Collapse ▴',
+        'profile.edit': 'Edit ▾',
+        'profile.summaryExisting': 'Profile "{name}"',
+        'profile.summaryNew': 'New profile "{name}"',
+        'profile.summaryNone': 'No profile selected — click "Edit" to fill in the details',
+        'profile.summaryDirtySuffix': ' · unsaved changes',
+        'profile.hintDirty': 'Editing profile "{name}" — changes are not saved, click "Save profile"',
+        'profile.hintLoaded': 'Editing profile "{name}": change the name to rename it, or click "Clear" to create a new one',
+        'profile.hintNew': 'New profile — fill in the fields and click "Save profile"',
+        'profile.deleteConfirm': "Delete profile '{name}'?",
+
+        'archive.waitAnalyzing': 'Wait for the current archive analysis to finish',
+        'archive.needZip': '.zip files are required',
+        'archive.analyzing': 'Analyzing archives...',
+        'archive.untitled': '(untitled)',
+        'archive.chartsCount': 'charts: {count}',
+        'archive.dbPrefix': 'DB',
+        'archive.removeDb': "don't touch databases (sparse)",
+        'archive.removeDbOverrideTitle': 'When a DB override is selected, import always runs in sparse mode',
+        'archive.remapDb': 'bind datasets to target DB',
+        'archive.remapDbTitle': 'If a dataset with this UUID already exists on the server in another database — bind it to the target server database, catalog, and schema',
+        'archive.noEntities': 'No selected entity types in the archive',
+        'archive.fileMeta': '{size} KB · metadata type: {type}',
+        'archive.endpointLabel': 'Endpoint:',
+
+        'endpoint.assets.label': 'Assets (full overwrite)',
+        'endpoint.assets.hint': 'Full overwrite: selected dashboards, charts, datasets (and databases unless "don\'t touch databases" is enabled).',
+        'endpoint.dashboard.label': 'Dashboards only',
+        'endpoint.dashboard.hint': 'Updates only dashboards (/dashboard/import/); existing charts and datasets are not overwritten, missing ones are created from the archive.',
+        'endpoint.dashboard_only.label': 'Dashboard only (layout)',
+        'endpoint.dashboard_only.hint': 'Updates only the dashboard itself (layout, metadata, filters). Existing charts and datasets on the server are reused by UUID; charts removed from the dashboard are unlinked.',
+        'endpoint.chart.label': 'Charts only',
+        'endpoint.chart.hint': 'Updates only charts; datasets and databases are not overwritten (included only as dependencies).',
+        'endpoint.dataset.label': 'Datasets only',
+        'endpoint.dataset.hint': 'Updates only datasets (sync_columns / sync_metrics options); databases are not overwritten.',
+        'endpoint.database.label': 'Databases only',
+        'endpoint.database.hint': 'Updates only database connections from the archive.',
+
+        'group.dashboards': 'Dashboards',
+        'group.charts': 'Charts',
+        'group.datasets': 'Datasets',
+        'group.databases': 'Databases',
+
+        'status.NEW.title': 'New — will be created',
+        'status.SAME.title': 'Matches the server',
+        'status.CHANGED.title': 'Will change — will be overwritten',
+        'status.NEW.label': 'new',
+        'status.SAME.label': 'same',
+        'status.CHANGED.label': 'will change',
+
+        'jobStatus.DONE': 'Done',
+        'jobStatus.ERROR': 'Error',
+        'jobStatus.RUNNING': 'Running',
+        'jobStatus.QUEUED': 'Queued',
+        'jobStatus.INTERRUPTED': 'Interrupted',
+
+        'compare.needCredentials': 'specify base URL, login, and password (or select a profile) — statuses will appear automatically',
+        'compare.loading': 'comparing with server...',
+        'compare.counts': 'new: {newCount}, same: {sameCount}, changed: {changedCount}',
+
+        'dbmap.asInArchive': 'as in archive (by UUID from archive)',
+        'dbmap.missingOption': '{uuid} (not in list)',
+        'dbmap.archiveDb': 'Archive database',
+        'dbmap.targetTitle': 'Select an existing database on the target Superset',
+        'dbmap.catalogPlaceholder': 'catalog (target DB default)',
+        'dbmap.schemaPlaceholder': 'schema (target DB default)',
+        'dbmap.emptyList': 'Target database list is empty — check the Superset user permissions.',
+        'dbmap.listAfterCredentials': 'Target database list will load after specifying a profile/login and password.',
+        'dbmap.title': 'Dataset databases on the target server',
+        'dbmap.refresh': 'Refresh database list',
+        'dbmap.hint': 'Override binds datasets to the selected existing target database without importing databases from the archive (sparse). Leave empty to keep the UUID from the archive. Catalog/schema are optional: for a new dataset empty means the target database defaults, for an existing dataset it keeps the current server values. Archive values are not carried over when the database changes.',
+
+        'import.overrideConfirm': 'Warning: database override is selected for datasets ({list}).\nDatasets will be bound to the selected existing target databases; databases from the archive will not be imported (sparse).\nContinue?',
+        'import.confirm': 'Import {count} archive(s) to {target}? Existing entities will be overwritten.',
+        'import.queuing': 'Queuing...',
+        'import.inQueue': 'Queued: {count} job(s)',
+        'import.finishedCount': 'Completed {done} of {total}',
+
+        'log.titleCurrent': 'Log: current import',
+        'log.liveBtn': 'Back to current import',
+        'log.bottom': 'Bottom',
+        'log.bottomTitle': 'Scroll to the end',
+        'log.follow': 'Auto-scroll',
+        'log.followTitle': 'Automatically scroll the log down when you are at the bottom',
+        'log.copy': 'Copy',
+        'log.copied': 'Copied',
+        'log.copyFailed': 'Failed',
+        'log.download': 'Download',
+        'log.expand': 'Expand',
+        'log.collapse': 'Collapse',
+        'log.jobLoading': 'Log of job {id} (loading…)',
+        'log.jobTitle': 'Log of job {id} ({status})',
+        'log.jobLogLoadError': 'Failed to load log: {error}',
+
+        'log.profileReset': 'Profile form cleared — you can create a new profile',
+        'log.profileSaveError': 'Failed to save profile: {error}',
+        'log.profileNameRequired': 'Enter a profile name',
+        'log.profileBaseUrlRequired': 'Enter a base URL',
+        'log.profileLoginRequired': 'Enter a username',
+        'log.profileExistsEdit': "A profile named '{name}' already exists — select it from the list to edit it or choose another name",
+        'log.profilePasswordRequired': 'Enter a password for the new profile',
+        'log.profileExistsRename': "A profile named '{name}' already exists — choose another name",
+        'log.profileRenamed': "Profile '{oldName}' renamed to '{newName}'",
+        'log.profileUpdated': "Profile '{name}' updated",
+        'log.profileCreated': "Profile '{name}' created",
+        'log.profileDeleted': "Profile '{name}' deleted",
+        'log.skippedNonZip': 'Skipped non-ZIP files: {files}',
+        'log.analyzeError': 'Analysis failed: {error}',
+        'log.analyzedCount': 'Archives analyzed: {count}',
+        'log.requestError': 'Request failed: {error}',
+        'log.targetDbsLoadError': 'Failed to load target databases: {error}',
+        'log.targetDbsRequestError': 'Error loading target databases: {error}',
+        'log.compareError': 'Comparison failed: {error}',
+        'log.compareRequestError': 'Comparison request failed: {error}',
+        'log.noArchives': 'No archives selected',
+        'log.importError': 'Error: {error}',
+        'log.jobDone': '✅ {name} — {status}',
+        'log.jobFailed': '❌ {name} — {status}{error}',
+        'log.downloadError': 'Download failed: {error}',
+        'log.reuseError': 'Failed to restore archive: {error}',
+        'log.archiveReused': 'Archive "{name}" added from history — choose options and import',
+        'log.retryError': 'Retry failed: {error}',
+        'log.jobRetried': 'Job retried, new id: {id}',
+
+        'history.heading': 'History:',
+        'history.headers.time': 'Time',
+        'history.headers.status': 'Status',
+        'history.headers.target': 'Target',
+        'history.headers.archive': 'Archive',
+        'history.headers.type': 'Type',
+        'history.headers.baseUrl': 'base URL',
+        'history.headers.actions': 'Actions',
+        'history.actions': 'Actions',
+        'history.menu.log': 'Open log',
+        'history.menu.retry': 'Retry',
+        'history.menu.download': 'Download sent ZIP',
+        'history.menu.downloadSource': 'Download original',
+        'history.menu.reuse': 'Configure again',
+        'history.menu.retryActive': 'Job is still running',
+        'history.menu.archiveRemoved': 'Job archive was deleted',
+        'history.menu.sourceMissing': 'Original archive was not saved or was deleted',
+        'history.jobStatus': 'Job {id} — {status}',
+
+        'changelog.title': "What's changed",
+        'changelog.currentVersion': 'Current version: v{version}',
+        'changelog.loading': 'loading...',
+        'changelog.loadError': 'Failed to load changelog: {error}',
+        'changelog.error': 'Load error: {error}',
+        'changelog.empty': 'Changelog is empty.',
+        'changelog.currentBadge': 'current',
+        'changelog.unreleasedBadge': 'in development',
+        'changelog.type.added': 'Added',
+        'changelog.type.changed': 'Changed',
+        'changelog.type.fixed': 'Fixed',
+        'changelog.type.security': 'Security',
+        'changelog.type.removed': 'Removed',
+        'changelog.type.other': 'Change',
+        'changelog.close': 'Close',
+        'changelog.github': 'Source code and releases on GitHub'
+    });
+
     const $ = id => document.getElementById(id);
     let archives = [];
     let activeProfile = '';
@@ -242,9 +642,12 @@
     let logLines = [];
     let liveLogLines = [];
     let logView = 'live';
-    let logViewTitle = 'Лог: текущий импорт';
+    let logTitleKey = 'log.titleCurrent';
+    let logTitleParams = null;
     let logFileName = 'superset-importer.log';
     let logLoading = false;
+    let logCopyState = null;
+    let logCopyTimer = null;
     let histMenuJob = null;
     let histMenuBtn = null;
     let targetDbs = [];
@@ -253,41 +656,54 @@
     let targetDbsSeq = 0;
     let appVersion = '';
     let changelogCache = null;
+    let changelogLoading = false;
+    let changelogError = null;
+    let historyJobs = [];
+    let passwordPlaceholderKey = null;
+    let analyzeHintKey = null;
+    let compareInfoState = null;
+    let statusState = null;
 
-    const EP_LABELS = {
-        assets: 'Assets (полная перезапись)',
-        dashboard: 'Только дашборды',
-        dashboard_only: 'Только дашборд (layout)',
-        chart: 'Только чарты',
-        dataset: 'Только датасеты',
-        database: 'Только БД'
-    };
-    const EP_HINTS = {
-        assets: 'Полная перезапись: выбранные дашборды, чарты, датасеты (и БД, если не включено «не трогать БД»).',
-        dashboard: 'Обновляет только дашборды (/dashboard/import/); существующие чарты и датасеты не перезаписываются, отсутствующие создаются из архива.',
-        dashboard_only: 'Обновляет только сам дашборд (layout, метаданные, фильтры). Существующие на сервере чарты и датасеты переиспользуются по UUID; удалённые с дашборда чарты отвязываются.',
-        chart: 'Обновляет только чарты; датасеты и БД не перезаписываются (включаются только как зависимости).',
-        dataset: 'Обновляет только датасеты (опции sync_columns / sync_metrics); БД не перезаписывается.',
-        database: 'Обновляет только подключения БД из архива.'
-    };
-    const GROUPS = {
-        dashboards: 'Дашборды',
-        charts: 'Чарты',
-        datasets: 'Датасеты',
-        databases: 'Базы данных'
-    };
+    function epLabel(key) {
+        const k = 'endpoint.' + key + '.label';
+        const value = t(k);
+        return value === k ? key : value;
+    }
+    function epHint(key) {
+        const k = 'endpoint.' + key + '.hint';
+        const value = t(k);
+        return value === k ? '' : value;
+    }
+    function groupLabel(kind) {
+        const k = 'group.' + kind;
+        const value = t(k);
+        return value === k ? kind : value;
+    }
+    function entityStatusTitle(st) {
+        if (!st) return '';
+        const k = 'status.' + st + '.title';
+        const value = t(k);
+        return value === k ? '' : value;
+    }
+    function entityStatusLabel(st) {
+        if (!st) return '';
+        const k = 'status.' + st + '.label';
+        const value = t(k);
+        return value === k ? st : value;
+    }
+    function jobStatusLabel(status) {
+        if (!status) return '';
+        const k = 'jobStatus.' + status;
+        const value = t(k);
+        return value === k ? String(status) : value;
+    }
+    const ENDPOINT_KEYS = ['assets', 'dashboard', 'dashboard_only', 'chart', 'dataset', 'database'];
     const KIND_SINGULAR = {
         dashboards: 'dashboard',
         charts: 'chart',
         datasets: 'dataset',
         databases: 'database'
     };
-    const STATUS_TITLES = {
-        NEW: 'Новый — будет создан',
-        SAME: 'Совпадает с сервером',
-        CHANGED: 'Изменится — будет перезаписан'
-    };
-    const STATUS_LABELS = { NEW: 'новый', SAME: 'совпадает', CHANGED: 'изменится' };
 
     function csrfToken() {
         const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
@@ -322,12 +738,25 @@
 
     function updateLogControls() {
         const el = $('log');
-        $('logTitle').textContent = logViewTitle;
+        if (logTitleKey === 'log.jobTitle' && logTitleParams) {
+            $('logTitle').textContent = t(logTitleKey, {
+                id: logTitleParams.id,
+                status: jobStatusLabel(logTitleParams.status)
+            });
+        } else {
+            $('logTitle').textContent = t(logTitleKey, logTitleParams || undefined);
+        }
         $('logLiveBtn').hidden = logView === 'live' || liveLogLines.length === 0;
         $('logBottomBtn').disabled = logAtBottom();
         const empty = logLoading || logLines.length === 0;
         $('logCopyBtn').disabled = empty;
         $('logDownloadBtn').disabled = empty;
+        $('logCopyBtn').textContent = logCopyState === 'ok'
+            ? t('log.copied')
+            : (logCopyState === 'fail' ? t('log.copyFailed') : t('log.copy'));
+        $('logExpandBtn').textContent = $('logCard').classList.contains('log-expanded')
+            ? t('log.collapse')
+            : t('log.expand');
     }
 
     function setLogDisplayLines(lines, {scrollBottom = false} = {}) {
@@ -371,7 +800,8 @@
 
     function showLiveLog({scrollBottom = true} = {}) {
         logView = 'live';
-        logViewTitle = 'Лог: текущий импорт';
+        logTitleKey = 'log.titleCurrent';
+        logTitleParams = null;
         logFileName = 'superset-importer.log';
         setLogDisplayLines(liveLogLines, {scrollBottom});
     }
@@ -406,9 +836,14 @@
             try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
             ta.remove();
         }
-        const btn = $('logCopyBtn');
-        btn.textContent = ok ? 'Скопировано' : 'Не удалось';
-        setTimeout(() => { btn.textContent = 'Копировать'; }, 1200);
+        logCopyState = ok ? 'ok' : 'fail';
+        if (logCopyTimer) clearTimeout(logCopyTimer);
+        logCopyTimer = setTimeout(() => {
+            logCopyTimer = null;
+            logCopyState = null;
+            updateLogControls();
+        }, 1200);
+        updateLogControls();
     };
     function saveBlob(blob, filename) {
         const url = URL.createObjectURL(blob);
@@ -428,7 +863,6 @@
     $('logExpandBtn').onclick = () => {
         const expanded = $('logCard').classList.toggle('log-expanded');
         document.body.classList.toggle('log-expanded-open', expanded);
-        $('logExpandBtn').textContent = expanded ? 'Свернуть' : 'Развернуть';
         updateLogControls();
     };
     document.addEventListener('keydown', e => {
@@ -442,6 +876,113 @@
         return s ? s.substring(0, 8) : '—';
     }
 
+    function setStatus(key, params) {
+        statusState = key ? { key, params: params || null } : null;
+        refreshStatusLine();
+    }
+    function setStatusFn(fn) {
+        statusState = fn || null;
+        refreshStatusLine();
+    }
+    function refreshStatusLine() {
+        const el = $('statusLine');
+        if (!el) return;
+        if (!statusState) { el.textContent = ''; return; }
+        el.textContent = typeof statusState === 'function' ? statusState() : t(statusState.key, statusState.params || undefined);
+    }
+
+    function setAnalyzeHint(key) {
+        analyzeHintKey = key || null;
+        $('analyzeHint').textContent = analyzeHintKey ? t(analyzeHintKey) : '';
+    }
+
+    function setCompareInfo(state) {
+        compareInfoState = state || null;
+        refreshCompareInfo();
+    }
+    function refreshCompareInfo() {
+        const el = $('compareInfo');
+        if (!compareInfoState) { el.textContent = ''; return; }
+        if (compareInfoState.type === 'loading') {
+            el.innerHTML = '<span class="spinner"></span>' + esc(t('compare.loading'));
+            return;
+        }
+        if (compareInfoState.type === 'counts') {
+            const c = compareInfoState.c;
+            el.textContent = t('compare.counts', {
+                newCount: c.NEW,
+                sameCount: c.SAME,
+                changedCount: c.CHANGED
+            });
+            return;
+        }
+        el.textContent = t(compareInfoState.key, compareInfoState.params || undefined);
+    }
+
+    // ---- header controls (language / theme) ----
+    const THEME_ICONS = { light: '☀', dark: '☾', system: '◐' };
+
+    function updateLangButton() {
+        const btn = $('langBtn');
+        if (!btn) return;
+        const lang = SII18n.getLang();
+        btn.textContent = lang.toUpperCase();
+        const label = t(lang === 'ru' ? 'header.langSwitchToEn' : 'header.langSwitchToRu');
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+    }
+
+    function updateThemeButton() {
+        const btn = $('themeBtn');
+        if (!btn) return;
+        const mode = SITheme.getMode();
+        const resolved = SITheme.getResolved();
+        btn.textContent = THEME_ICONS[mode] || THEME_ICONS.system;
+        let key;
+        let params = null;
+        if (mode === 'light') {
+            key = 'theme.titleLight';
+        } else if (mode === 'dark') {
+            key = 'theme.titleDark';
+        } else {
+            key = 'theme.titleSystem';
+            params = { resolved: t(resolved === 'dark' ? 'theme.modeDark' : 'theme.modeLight') };
+        }
+        const label = t(key, params);
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+    }
+
+    function updateHeaderControls() {
+        updateLangButton();
+        updateThemeButton();
+    }
+
+    function onI18nChange() {
+        closeHistMenu();
+        SII18n.applyI18n(document);
+        updateHeaderControls();
+        updateProfileSelectPlaceholder();
+        setProfileExpanded(profileExpanded, false);
+        updateProfileHint();
+        if (passwordPlaceholderKey) setPasswordPlaceholder(passwordPlaceholderKey);
+        if (analyzeHintKey) setAnalyzeHint(analyzeHintKey);
+        renderArchives();
+        refreshCompareInfo();
+        renderHistory();
+        updateLogControls();
+        refreshStatusLine();
+        if (!$('changelogModal').hidden) {
+            renderChangelogSubtitle();
+            renderChangelogBody();
+        }
+    }
+
+    $('langBtn').onclick = () => { SII18n.toggleLang(); };
+    $('themeBtn').onclick = () => { SITheme.cycleMode(); };
+    document.addEventListener('themechange', updateThemeButton);
+    document.addEventListener('i18nchange', onI18nChange);
+
     // ---- version ----
     async function loadVersion() {
         try {
@@ -450,18 +991,31 @@
             if (data.version) {
                 appVersion = String(data.version);
                 $('version').textContent = 'v' + appVersion;
+                renderChangelogSubtitle();
             }
         } catch (e) { /* ignore */ }
     }
 
     // ---- changelog ----
     const CHANGELOG_TYPES = {
-        added: {label: 'Добавлено', cls: 'ch-added'},
-        changed: {label: 'Изменено', cls: 'ch-changed'},
-        fixed: {label: 'Исправлено', cls: 'ch-fixed'},
-        security: {label: 'Безопасность', cls: 'ch-security'},
-        removed: {label: 'Удалено', cls: 'ch-removed'}
+        added: {key: 'changelog.type.added', cls: 'ch-added'},
+        changed: {key: 'changelog.type.changed', cls: 'ch-changed'},
+        fixed: {key: 'changelog.type.fixed', cls: 'ch-fixed'},
+        security: {key: 'changelog.type.security', cls: 'ch-security'},
+        removed: {key: 'changelog.type.removed', cls: 'ch-removed'}
     };
+
+    function localizedEntryField(obj, field) {
+        if (!obj) return '';
+        if (SII18n.getLang() === 'en') {
+            const enValue = obj[field + '_en'];
+            if (enValue !== undefined && enValue !== null && String(enValue).trim() !== '') {
+                return String(enValue);
+            }
+        }
+        const value = obj[field];
+        return value !== undefined && value !== null ? String(value) : '';
+    }
 
     function renderChangelogEntry(entry) {
         const version = entry && entry.version != null ? String(entry.version) : '';
@@ -469,15 +1023,22 @@
         const changes = Array.isArray(entry && entry.changes) ? entry.changes : [];
         const rows = changes.map(c => {
             const type = c && c.type != null ? String(c.type) : '';
-            const meta = CHANGELOG_TYPES[type] || {label: type || 'Изменение', cls: 'ch-changed'};
-            const text = c && c.text != null ? String(c.text) : '';
-            return `<li><span class="ch-badge ${esc(meta.cls)}">${esc(meta.label)}</span><span>${esc(text)}</span></li>`;
+            const meta = CHANGELOG_TYPES[type];
+            const badgeLabel = meta ? t(meta.key) : (type || t('changelog.type.other'));
+            const badgeCls = meta ? meta.cls : 'ch-changed';
+            const text = localizedEntryField(c, 'text');
+            return `<li><span class="ch-badge ${esc(badgeCls)}">${esc(badgeLabel)}</span><span>${esc(text)}</span></li>`;
         }).join('');
-        const badges = (isCurrent ? ' <span class="ch-badge ch-current">текущая</span>' : '')
-            + (entry && entry.released === false ? ' <span class="ch-badge ch-unreleased">в разработке</span>' : '');
+        const badges = (isCurrent
+            ? ' <span class="ch-badge ch-current">' + esc(t('changelog.currentBadge')) + '</span>'
+            : '')
+            + (entry && entry.released === false
+                ? ' <span class="ch-badge ch-unreleased">' + esc(t('changelog.unreleasedBadge')) + '</span>'
+                : '');
         const date = entry && entry.date ? ` <span class="hint">${esc(entry.date)}</span>` : '';
-        const title = entry && entry.title
-            ? `<div class="changelog-entry-title">${esc(entry.title)}</div>` : '';
+        const titleText = localizedEntryField(entry, 'title');
+        const title = titleText
+            ? `<div class="changelog-entry-title">${esc(titleText)}</div>` : '';
         return `<div class="changelog-entry">
             <div class="changelog-version-row"><span class="changelog-version">v${esc(version)}</span>${badges}${date}</div>
             ${title}
@@ -485,26 +1046,61 @@
         </div>`;
     }
 
+    function renderChangelogSubtitle() {
+        const el = $('changelogSub');
+        if (!el) return;
+        el.textContent = appVersion ? t('changelog.currentVersion', {version: appVersion}) : '';
+    }
+
+    function renderChangelogBody() {
+        const body = $('changelogBody');
+        if (!body) return;
+        if (changelogLoading) {
+            body.innerHTML = '<span class="spinner"></span>' + esc(t('changelog.loading'));
+            return;
+        }
+        if (changelogError) {
+            body.textContent = t(changelogError.key, {error: changelogError.error});
+            return;
+        }
+        if (!Array.isArray(changelogCache) || !changelogCache.length) {
+            body.innerHTML = '<div class="hint">' + esc(t('changelog.empty')) + '</div>';
+            return;
+        }
+        body.innerHTML = changelogCache.map(renderChangelogEntry).join('');
+    }
+
     async function openChangelog() {
-        $('changelogSub').textContent = appVersion ? 'Текущая версия: v' + appVersion : '';
+        renderChangelogSubtitle();
         $('changelogModal').hidden = false;
-        $('changelogBody').innerHTML = '<span class="spinner"></span>загрузка...';
+        if (changelogCache) {
+            changelogLoading = false;
+            changelogError = null;
+            renderChangelogBody();
+            return;
+        }
+        if (changelogLoading) {
+            renderChangelogBody();
+            return;
+        }
+        changelogLoading = true;
+        changelogError = null;
+        renderChangelogBody();
         try {
-            if (!changelogCache) {
-                const res = await api('/api/changelog');
-                if (!res.ok) {
-                    $('changelogBody').textContent = 'Не удалось загрузить список изменений: ' + await errorText(res);
-                    return;
-                }
-                changelogCache = await res.json();
-            }
-            if (!Array.isArray(changelogCache) || !changelogCache.length) {
-                $('changelogBody').innerHTML = '<div class="hint">История изменений пока пуста.</div>';
+            const res = await api('/api/changelog');
+            if (!res.ok) {
+                changelogLoading = false;
+                changelogError = {key: 'changelog.loadError', error: await errorText(res)};
+                renderChangelogBody();
                 return;
             }
-            $('changelogBody').innerHTML = changelogCache.map(renderChangelogEntry).join('');
+            changelogCache = await res.json();
+            changelogLoading = false;
+            renderChangelogBody();
         } catch (e) {
-            $('changelogBody').textContent = 'Ошибка загрузки: ' + e;
+            changelogLoading = false;
+            changelogError = {key: 'changelog.error', error: e};
+            renderChangelogBody();
         }
     }
 
@@ -530,13 +1126,12 @@
         const username = $('username').value.trim();
         const dirty = !!loadedProfile && activeProfile !== loadedProfile;
         const parts = [];
-        if (loadedProfile) parts.push('Профиль «' + loadedProfile + '»');
-        else if (name) parts.push('Новый профиль «' + name + '»');
+        if (loadedProfile) parts.push(t('profile.summaryExisting', {name: loadedProfile}));
+        else if (name) parts.push(t('profile.summaryNew', {name: name}));
         if (baseUrl) parts.push(baseUrl);
         if (username) parts.push(username);
-        let text = parts.length ? parts.join(' · ')
-            : 'Профиль не выбран — нажмите «Изменить», чтобы заполнить данные';
-        if (dirty) text += ' · есть несохранённые изменения';
+        let text = parts.length ? parts.join(' · ') : t('profile.summaryNone');
+        if (dirty) text += t('profile.summaryDirtySuffix');
         summary.textContent = text;
     }
 
@@ -545,7 +1140,7 @@
         $('profileDetails').hidden = !profileExpanded;
         $('profileSummary').hidden = profileExpanded;
         const btn = $('profileToggleBtn');
-        btn.textContent = profileExpanded ? 'Свернуть ▴' : 'Изменить ▾';
+        btn.textContent = profileExpanded ? t('profile.collapse') : t('profile.edit');
         btn.setAttribute('aria-expanded', profileExpanded ? 'true' : 'false');
         if (persist) {
             profileTogglePref = profileExpanded ? '1' : '0';
@@ -561,11 +1156,23 @@
         if (loadedProfile) {
             const dirty = activeProfile !== loadedProfile;
             hint.textContent = dirty
-                ? `Редактируется профиль «${loadedProfile}» — изменённые данные не сохранены, нажмите «Сохранить профиль»`
-                : `Редактируется профиль «${loadedProfile}»: измените имя, чтобы переименовать, или нажмите «Очистить», чтобы создать новый`;
+                ? t('profile.hintDirty', {name: loadedProfile})
+                : t('profile.hintLoaded', {name: loadedProfile});
         } else {
-            hint.textContent = 'Новый профиль — заполните поля и нажмите «Сохранить профиль»';
+            hint.textContent = t('profile.hintNew');
         }
+    }
+
+    function updateProfileSelectPlaceholder() {
+        const sel = $('profileSelect');
+        if (!sel) return;
+        const first = sel.querySelector('option[value=""]');
+        if (first) first.textContent = t('profile.placeholder');
+    }
+
+    function setPasswordPlaceholder(key) {
+        passwordPlaceholderKey = key || null;
+        $('password').placeholder = passwordPlaceholderKey ? t(passwordPlaceholderKey) : '';
     }
 
     async function loadProfiles() {
@@ -574,7 +1181,11 @@
         profilesCache = list;
         const sel = $('profileSelect');
         const prev = sel.value || loadedProfile;
-        sel.innerHTML = '<option value="">— выберите —</option>';
+        sel.innerHTML = '';
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = t('profile.placeholder');
+        sel.appendChild(empty);
         list.forEach(p => {
             const opt = document.createElement('option');
             opt.value = p.name; opt.textContent = p.name;
@@ -592,7 +1203,7 @@
         $('baseUrl').value = p.baseUrl;
         $('username').value = p.username;
         $('password').value = '';
-        $('password').placeholder = 'сохранён — оставьте пустым';
+        setPasswordPlaceholder('profile.passwordSavedPlaceholder');
         loadedProfile = p.name;
         activeProfile = p.name;
         updateProfileHint();
@@ -618,7 +1229,7 @@
         $('baseUrl').value = '';
         $('username').value = '';
         $('password').value = '';
-        $('password').placeholder = 'пароль';
+        setPasswordPlaceholder('profile.passwordPlaceholder');
         $('profileSelect').value = '';
         loadedProfile = '';
         activeProfile = '';
@@ -630,7 +1241,7 @@
     $('profileToggleBtn').onclick = () => setProfileExpanded(!profileExpanded, true);
     $('resetProfileBtn').onclick = () => {
         resetProfileForm();
-        appendLog('Форма профиля очищена — можно создать новый профиль');
+        appendLog(t('log.profileReset'));
         $('name').focus();
     };
 
@@ -639,18 +1250,18 @@
         const baseUrl = $('baseUrl').value.trim();
         const username = $('username').value.trim();
         const password = $('password').value;
-        if (!name) { appendLog('Укажите имя профиля'); return; }
-        if (!baseUrl) { appendLog('Укажите base URL'); return; }
-        if (!username) { appendLog('Укажите логин'); return; }
+        if (!name) { appendLog(t('log.profileNameRequired')); return; }
+        if (!baseUrl) { appendLog(t('log.profileBaseUrlRequired')); return; }
+        if (!username) { appendLog(t('log.profileLoginRequired')); return; }
         const existingNames = new Set(profilesCache.map(x => x.name));
         if (!loadedProfile) {
             if (existingNames.has(name)) {
-                appendLog(`Профиль с именем '${name}' уже существует — выберите его в списке для редактирования или укажите другое имя`);
+                appendLog(t('log.profileExistsEdit', {name}));
                 return;
             }
-            if (!password) { appendLog('Для нового профиля укажите пароль'); return; }
+            if (!password) { appendLog(t('log.profilePasswordRequired')); return; }
         } else if (name !== loadedProfile && existingNames.has(name)) {
-            appendLog(`Профиль с именем '${name}' уже существует — укажите другое имя`);
+            appendLog(t('log.profileExistsRename', {name}));
             return;
         }
         const p = {
@@ -665,19 +1276,19 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(p)
         });
-        if (!res.ok) { appendLog('Ошибка сохранения профиля: ' + await errorText(res)); return; }
+        if (!res.ok) { appendLog(t('log.profileSaveError', {error: await errorText(res)})); return; }
         if (loadedProfile && loadedProfile !== name) {
-            appendLog(`Профиль '${loadedProfile}' переименован в '${name}'`);
+            appendLog(t('log.profileRenamed', {oldName: loadedProfile, newName: name}));
         } else if (loadedProfile) {
-            appendLog(`Профиль '${name}' обновлён`);
+            appendLog(t('log.profileUpdated', {name}));
         } else {
-            appendLog(`Профиль '${name}' создан`);
+            appendLog(t('log.profileCreated', {name}));
         }
         loadedProfile = name;
         activeProfile = name;
         if ($('password').value) {
             $('password').value = '';
-            $('password').placeholder = 'сохранён — оставьте пустым';
+            setPasswordPlaceholder('profile.passwordSavedPlaceholder');
         }
         await loadProfiles();
         $('profileSelect').value = name;
@@ -688,9 +1299,9 @@
     $('deleteBtn').onclick = async () => {
         const name = $('profileSelect').value;
         if (!name) return;
-        if (!confirm(`Удалить профиль '${name}'?`)) return;
+        if (!confirm(t('profile.deleteConfirm', {name}))) return;
         await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
-        appendLog(`Профиль '${name}' удалён`);
+        appendLog(t('log.profileDeleted', {name}));
         if (activeProfile === name) activeProfile = '';
         if (loadedProfile === name) {
             resetProfileForm();
@@ -824,15 +1435,15 @@
     }
 
     function itemLabel(kind, item) {
-        if (kind === 'dashboards') return item.title || '(без названия)';
+        if (kind === 'dashboards') return item.title || t('archive.untitled');
         if (kind === 'charts') return item.name || item.uuid;
         if (kind === 'datasets') return item.tableName || item.uuid;
         return item.name || item.uuid;
     }
     function itemSub(kind, item) {
-        if (kind === 'dashboards') return short(item.uuid) + ' · чартов: ' + item.chartCount;
+        if (kind === 'dashboards') return short(item.uuid) + ' · ' + t('archive.chartsCount', {count: item.chartCount});
         if (kind === 'charts') return short(item.uuid) + ' · ' + (item.vizType || '—');
-        if (kind === 'datasets') return short(item.uuid) + (item.databaseUuid ? ' · БД ' + short(item.databaseUuid) : '');
+        if (kind === 'datasets') return short(item.uuid) + (item.databaseUuid ? ' · ' + t('archive.dbPrefix') + ' ' + short(item.databaseUuid) : '');
         return short(item.uuid);
     }
 
@@ -862,12 +1473,12 @@
     function targetDbOptions(a, sourceUuid) {
         const ov = a.dbOverrides[sourceUuid];
         const cur = (ov && ov.databaseUuid) || '';
-        let html = '<option value="">как в архиве (по UUID из архива)</option>';
+        let html = '<option value="">' + esc(t('dbmap.asInArchive')) + '</option>';
         targetDbs.forEach(db => {
             html += `<option value="${esc(db.uuid)}"${db.uuid === cur ? ' selected' : ''}>${esc(targetDbLabel(db))}</option>`;
         });
         if (cur && !targetDbs.some(db => db.uuid === cur)) {
-            html += `<option value="${esc(cur)}" selected>${esc(cur)} (нет в списке)</option>`;
+            html += `<option value="${esc(cur)}" selected>${esc(t('dbmap.missingOption', {uuid: cur}))}</option>`;
         }
         return html;
     }
@@ -880,24 +1491,24 @@
             const hasTarget = !!(ov && ov.databaseUuid);
             const disabled = hasTarget ? '' : ' disabled';
             return `<div class="db-map-row" data-source-db="${esc(src.uuid)}">
-                <span class="db-source" title="${esc(src.uuid)}"><span>${esc(src.name || 'БД из архива')}</span>
+                <span class="db-source" title="${esc(src.uuid)}"><span>${esc(src.name || t('dbmap.archiveDb'))}</span>
                 <span class="sub">${short(src.uuid)}${src.name ? ' · <code>' + esc(src.uuid) + '</code>' : ''}</span></span>
                 <span>→</span>
-                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="Выберите существующую БД на целевом Superset">${targetDbOptions(a, src.uuid)}</select>
-                <input type="text" data-role="dbCatalog" data-source-db="${esc(src.uuid)}" placeholder="catalog (как в архиве)" value="${esc(ov && ov.catalog ? ov.catalog : '')}"${disabled}>
-                <input type="text" data-role="dbSchema" data-source-db="${esc(src.uuid)}" placeholder="schema (как в архиве)" value="${esc(ov && ov.schema ? ov.schema : '')}"${disabled}>
+                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="${esc(t('dbmap.targetTitle'))}">${targetDbOptions(a, src.uuid)}</select>
+                <input type="text" data-role="dbCatalog" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.catalogPlaceholder'))}" value="${esc(ov && ov.catalog ? ov.catalog : '')}"${disabled}>
+                <input type="text" data-role="dbSchema" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.schemaPlaceholder'))}" value="${esc(ov && ov.schema ? ov.schema : '')}"${disabled}>
             </div>`;
         }).join('');
         const listState = targetDbs.length
             ? ''
             : (targetDbsLoadedKey
-                ? '<div class="hint">Список БД цели пуст — проверьте права пользователя Superset.</div>'
-                : '<div class="hint">Список БД цели загрузится после указания профиля/логина и пароля.</div>');
+                ? '<div class="hint">' + esc(t('dbmap.emptyList')) + '</div>'
+                : '<div class="hint">' + esc(t('dbmap.listAfterCredentials')) + '</div>');
         return `<div class="db-map">
-            <div class="db-map-head"><span class="tree-title" style="margin:0">БД датасетов на целевом сервере</span>
-            <button type="button" class="mini" data-role="refreshDbs">Обновить список БД</button></div>
+            <div class="db-map-head"><span class="tree-title" style="margin:0">${esc(t('dbmap.title'))}</span>
+            <button type="button" class="mini" data-role="refreshDbs">${esc(t('dbmap.refresh'))}</button></div>
             ${rows}
-            <div class="hint">Подмена привязывает датасеты к выбранной существующей БД цели без импорта БД из архива (sparse). Пусто — оставить UUID из архива. Catalog/schema необязательны — пустые оставляют значения из архива (или текущие значения датасета на сервере).</div>
+            <div class="hint">${esc(t('dbmap.hint'))}</div>
             ${listState}
         </div>`;
     }
@@ -953,7 +1564,7 @@
             if (!res.ok) {
                 targetDbs = [];
                 targetDbsLoadedKey = '';
-                appendLog('Не удалось загрузить список БД цели: ' + await errorText(res));
+                appendLog(t('log.targetDbsLoadError', {error: await errorText(res)}));
                 refreshTargetDbSelects();
                 return;
             }
@@ -966,7 +1577,7 @@
             if (seq !== targetDbsSeq) return;
             targetDbs = [];
             targetDbsLoadedKey = '';
-            appendLog('Ошибка загрузки списка БД цели: ' + e);
+            appendLog(t('log.targetDbsRequestError', {error: e}));
             refreshTargetDbSelects();
         }
     }
@@ -983,7 +1594,7 @@
 
     function statusMeta(info) {
         const st = info && info.status;
-        let title = st ? (STATUS_TITLES[st] || '') : '';
+        let title = st ? entityStatusTitle(st) : '';
         if (st === 'CHANGED' && info.details && info.details.length) {
             title += ': ' + info.details.join(', ');
         }
@@ -998,7 +1609,7 @@
         row.title = title;
         const label = row.querySelector('.st-label');
         if (label) {
-            label.textContent = st ? (STATUS_LABELS[st] || st) : '';
+            label.textContent = st ? entityStatusLabel(st) : '';
             label.hidden = !st;
         }
     }
@@ -1014,14 +1625,14 @@
         card.className = 'card archive-card';
         card.dataset.upload = p.uploadId;
 
-        const epOptions = Object.entries(EP_LABELS).map(([k, v]) =>
-            `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
+        const epOptions = ENDPOINT_KEYS.map(k =>
+            `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(epLabel(k))}</option>`).join('');
 
         const overridesActive = Object.values(a.dbOverrides || {}).some(v => v && v.databaseUuid);
-        let opts = `<select data-role="endpoint" title="${esc(EP_HINTS[a.endpoint] || '')}">${epOptions}</select>`;
+        let opts = `<select data-role="endpoint" title="${esc(epHint(a.endpoint) || '')}">${epOptions}</select>`;
         if (a.endpoint === 'assets') {
-            opts += `<label class="check-inline"${overridesActive ? ' title="При выбранной подмене БД импорт всегда идёт в sparse-режиме"' : ''}><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}${overridesActive ? ' disabled' : ''}> не трогать БД (sparse)</label>`;
-            opts += `<label class="check-inline" title="Если датасет с таким UUID уже есть на сервере в другой БД — привязать его к БД, catalog и schema целевого сервера"><input type="checkbox" data-role="remapDb"${a.remapDb ? ' checked' : ''}> привязать датасеты к БД цели</label>`;
+            opts += `<label class="check-inline"${overridesActive ? ' title="' + esc(t('archive.removeDbOverrideTitle')) + '"' : ''}><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}${overridesActive ? ' disabled' : ''}> ${esc(t('archive.removeDb'))}</label>`;
+            opts += `<label class="check-inline" title="${esc(t('archive.remapDbTitle'))}"><input type="checkbox" data-role="remapDb"${a.remapDb ? ' checked' : ''}> ${esc(t('archive.remapDb'))}</label>`;
         }
         if (a.endpoint === 'dataset') {
             opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
@@ -1039,7 +1650,7 @@
                 const { st, title } = statusMeta(info);
                 const stClass = st ? ' st-' + st : '';
                 const label = st
-                    ? `<span class="st-label">${esc(STATUS_LABELS[st] || st)}</span>`
+                    ? `<span class="st-label">${esc(entityStatusLabel(st))}</span>`
                     : '<span class="st-label" hidden></span>';
                 return `<div class="tree-item${stClass}" data-kind="${kind}" data-uuid="${esc(item.uuid)}" title="${esc(title)}">
                     <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
@@ -1048,18 +1659,18 @@
                     ${label}
                 </div>`;
             }).join('');
-            groupsHtml += `<div class="tree-group"><div class="tree-title">${GROUPS[kind]} (${items.length})</div>${rows}</div>`;
+            groupsHtml += `<div class="tree-group"><div class="tree-title">${esc(groupLabel(kind))} (${items.length})</div>${rows}</div>`;
         }
-        if (!groupsHtml) groupsHtml = '<div class="hint">В архиве нет выбранных типов сущностей</div>';
+        if (!groupsHtml) groupsHtml = '<div class="hint">' + esc(t('archive.noEntities')) + '</div>';
 
         card.innerHTML = `
             <div class="arc-head">
                 <span class="name">${esc(p.fileName)}</span>
-                <span class="hint">${(p.size / 1024).toFixed(1)} КБ · metadata type: ${esc(p.metadataType || '—')}</span>
+                <span class="hint">${esc(t('archive.fileMeta', {size: (p.size / 1024).toFixed(1), type: p.metadataType || '—'}))}</span>
                 <button class="mini" data-role="remove">✕</button>
             </div>
-            <div class="opts"><label style="min-width:auto">Эндпоинт:</label>${opts}</div>
-            <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(EP_HINTS[a.endpoint] || '')}</div>
+            <div class="opts"><label style="min-width:auto">${esc(t('archive.endpointLabel'))}</label>${opts}</div>
+            <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(epHint(a.endpoint) || '')}</div>
             ${dbMapHtml(a)}
             <div class="tree">${groupsHtml}</div>
         `;
@@ -1110,7 +1721,7 @@
         if (compareAbort) { compareAbort.abort(); compareAbort = null; }
         compareSeq++;
         archives.forEach(a => { a.compareStatus = {}; });
-        $('compareInfo').textContent = '';
+        setCompareInfo(null);
     }
 
     function refreshCompareAfterArchivesChange() {
@@ -1205,27 +1816,27 @@
         const picked = Array.from(files || []);
         if (!picked.length) return;
         if (uploading) {
-            $('analyzeHint').textContent = 'Дождитесь завершения анализа текущих архивов';
+            setAnalyzeHint('archive.waitAnalyzing');
             return;
         }
         const zipFiles = picked.filter(f => f.name.toLowerCase().endsWith('.zip'));
         const skipped = picked.filter(f => !f.name.toLowerCase().endsWith('.zip'));
         if (skipped.length) {
-            appendLog('Пропущены не-ZIP файлы: ' + skipped.map(f => f.name).join(', '));
+            appendLog(t('log.skippedNonZip', {files: skipped.map(f => f.name).join(', ')}));
         }
         if (!zipFiles.length) {
-            $('analyzeHint').textContent = 'Нужны файлы .zip';
+            setAnalyzeHint('archive.needZip');
             return;
         }
         uploading = true;
-        $('analyzeHint').textContent = 'Анализ архивов...';
+        setAnalyzeHint('archive.analyzing');
         try {
             const fd = new FormData();
             zipFiles.forEach(f => fd.append('files', f));
             const res = await api('/api/archives/preview', { method: 'POST', body: fd });
             if (!res.ok) {
-                appendLog('Ошибка анализа: ' + await errorText(res));
-                $('analyzeHint').textContent = '';
+                appendLog(t('log.analyzeError', {error: await errorText(res)}));
+                setAnalyzeHint(null);
                 return;
             }
             const previews = await res.json();
@@ -1234,12 +1845,12 @@
                 archives.push(a);
                 $('archives').appendChild(buildArchiveCard(a));
             });
-            $('analyzeHint').textContent = '';
-            appendLog('Проанализировано архивов: ' + previews.length);
+            setAnalyzeHint(null);
+            appendLog(t('log.analyzedCount', {count: previews.length}));
             scheduleCompare();
         } catch (e) {
-            appendLog('Ошибка запроса: ' + e);
-            $('analyzeHint').textContent = '';
+            appendLog(t('log.requestError', {error: e}));
+            setAnalyzeHint(null);
         } finally {
             uploading = false;
         }
@@ -1339,18 +1950,18 @@
     async function runCompare() {
         if (compareAbort) { compareAbort.abort(); compareAbort = null; }
         loadTargetDbs();
-        if (!archives.length) { $('compareInfo').textContent = ''; return; }
+        if (!archives.length) { setCompareInfo(null); return; }
         if (!hasCredentials()) {
             compareSeq++;
             archives.forEach(a => { a.compareStatus = {}; });
             refreshAllStatuses();
-            $('compareInfo').textContent = 'укажите base URL, логин и пароль (или выберите профиль) — статусы появятся автоматически';
+            setCompareInfo({type: 'text', key: 'compare.needCredentials'});
             return;
         }
         const seq = ++compareSeq;
         const controller = new AbortController();
         compareAbort = controller;
-        $('compareInfo').innerHTML = '<span class="spinner"></span>сравнение с сервером...';
+        setCompareInfo({type: 'loading'});
         try {
             const body = {
                 baseUrl: $('baseUrl').value,
@@ -1367,8 +1978,8 @@
             });
             if (seq !== compareSeq) return;
             if (!res.ok) {
-                $('compareInfo').textContent = '';
-                appendLog('Ошибка сравнения: ' + await errorText(res));
+                setCompareInfo(null);
+                appendLog(t('log.compareError', {error: await errorText(res)}));
                 return;
             }
             const data = await res.json();
@@ -1395,12 +2006,12 @@
             refreshAllStatuses();
             const c = { NEW: 0, SAME: 0, CHANGED: 0 };
             (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
-            $('compareInfo').textContent = `новых ${c.NEW}, совпадает ${c.SAME}, изменится ${c.CHANGED}`;
+            setCompareInfo({type: 'counts', c});
         } catch (e) {
             if (e && e.name === 'AbortError') return;
             if (seq === compareSeq) {
-                $('compareInfo').textContent = '';
-                appendLog('Ошибка запроса сравнения: ' + e);
+                setCompareInfo(null);
+                appendLog(t('log.compareRequestError', {error: e}));
             }
         } finally {
             if (compareAbort === controller) compareAbort = null;
@@ -1414,7 +2025,7 @@
 
     // ---- import ----
     $('importBtn').onclick = async () => {
-        if (!archives.length) { appendLog('Не выбрано ни одного архива'); return; }
+        if (!archives.length) { appendLog(t('log.noArchives')); return; }
         const target = $('baseUrl').value.trim() || '?';
         const overrides = archives.filter(a => a.endpoint === 'assets'
             && Object.keys(dbOverridesPayload(a)).length > 0);
@@ -1428,22 +2039,22 @@
                     }
                 });
             });
-            if (!confirm(`Внимание: выбрана подмена БД для датасетов (${lines.join('; ')}).\n`
-                    + 'Датасеты будут привязаны к выбранным существующим БД цели, БД из архива не импортируются (sparse).\nПродолжить?')) return;
+            if (!confirm(t('import.overrideConfirm', {list: lines.join('; ')}))) return;
         }
-        if (!confirm(`Импортировать архивов: ${archives.length} на ${target}? Существующие сущности будут перезаписаны.`)) return;
+        if (!confirm(t('import.confirm', {count: archives.length, target}))) return;
         const body = {
             baseUrl: $('baseUrl').value,
             username: $('username').value,
             password: $('password').value,
             profile: activeProfile || null,
-            archives: archivesPayload()
+            archives: archivesPayload(),
+            lang: SII18n.getLang()
         };
 
         $('importBtn').disabled = true;
         resetLiveLog();
         showLiveLog();
-        $('statusLine').textContent = 'Постановка в очередь...';
+        setStatus('import.queuing');
         try {
             const res = await api('/api/import', {
                 method: 'POST',
@@ -1451,17 +2062,17 @@
                 body: JSON.stringify(body)
             });
             if (!res.ok) {
-                appendLog('Ошибка: ' + await errorText(res));
+                appendLog(t('log.importError', {error: await errorText(res)}));
                 $('importBtn').disabled = false;
-                $('statusLine').textContent = '';
+                setStatus(null);
                 return;
             }
             const data = await res.json();
             pollJobs(data.jobIds || []);
         } catch (e) {
-            appendLog('Ошибка запроса: ' + e);
+            appendLog(t('log.requestError', {error: e}));
             $('importBtn').disabled = false;
-            $('statusLine').textContent = '';
+            setStatus(null);
         }
     };
 
@@ -1470,7 +2081,7 @@
         const since = {};
         const done = {};
         jobIds.forEach(id => since[id] = 0);
-        $('statusLine').textContent = `В очереди: ${jobIds.length} задач(и)`;
+        setStatus('import.inQueue', {count: jobIds.length});
         async function tick() {
             for (const id of jobIds) {
                 if (done[id]) continue;
@@ -1482,16 +2093,21 @@
                     since[id] = j.totalLines;
                     if (j.finished) {
                         done[id] = true;
+                        const jobName = j.fileName || id;
                         if (j.status === 'DONE') {
-                            appendLog('✅ ' + (j.fileName || id) + ' — DONE');
+                            appendLog(t('log.jobDone', {name: jobName, status: jobStatusLabel('DONE')}));
                         } else {
-                            appendLog('❌ ' + (j.fileName || id) + ' — ' + j.status + (j.error ? ': ' + j.error : ''));
+                            appendLog(t('log.jobFailed', {
+                                name: jobName,
+                                status: jobStatusLabel(j.status),
+                                error: j.error ? ': ' + j.error : ''
+                            }));
                         }
                     }
                 } catch (e) { /* retry on next tick */ }
             }
             const finishedCount = Object.keys(done).length;
-            $('statusLine').textContent = `Завершено ${finishedCount} из ${jobIds.length}`;
+            setStatus('import.finishedCount', {done: finishedCount, total: jobIds.length});
             if (finishedCount < jobIds.length) {
                 setTimeout(tick, 1000);
             } else {
@@ -1507,17 +2123,23 @@
     async function loadHistory() {
         const res = await api('/api/jobs?limit=50');
         const jobs = await res.json();
+        historyJobs = Array.isArray(jobs) ? jobs : [];
+        renderHistory();
+    }
+
+    function renderHistory() {
         const tbody = document.querySelector('#histTable tbody');
+        if (!tbody) return;
         tbody.innerHTML = '';
-        jobs.forEach(j => {
+        historyJobs.forEach(j => {
             const tr = document.createElement('tr');
             const target = j.targetName || '—';
             const targetShort = target.length > 48 ? target.slice(0, 45) + '...' : target;
             tr.innerHTML = '<td>' + esc(j.createdAt || '') + '</td>' +
-                '<td><span class="badge b-' + esc(j.status) + '">' + esc(j.status) + '</span></td>' +
+                '<td><span class="badge b-' + esc(j.status) + '">' + esc(jobStatusLabel(j.status)) + '</span></td>' +
                 '<td title="' + esc(target) + '">' + esc(targetShort) + '</td>' +
                 '<td>' + esc(j.fileName || '—') + '</td>' +
-                '<td>' + esc(j.endpoint || 'assets') + '</td>' +
+                '<td>' + esc(epLabel(j.endpoint || 'assets')) + '</td>' +
                 '<td>' + esc(j.baseUrl || '') + '</td>';
             const td = document.createElement('td');
             td.className = 'hist-actions';
@@ -1525,8 +2147,8 @@
             actionsBtn.type = 'button';
             actionsBtn.className = 'menu-toggle';
             actionsBtn.textContent = '⋯';
-            actionsBtn.title = 'Действия';
-            actionsBtn.setAttribute('aria-label', 'Действия');
+            actionsBtn.title = t('history.actions');
+            actionsBtn.setAttribute('aria-label', t('history.actions'));
             actionsBtn.setAttribute('aria-haspopup', 'menu');
             actionsBtn.setAttribute('aria-expanded', 'false');
             actionsBtn.onclick = e => { e.stopPropagation(); openHistMenu(j, actionsBtn); };
@@ -1566,10 +2188,10 @@
         const hasArchive = !!job.archiveAvailable;
         const hasSource = !!job.sourceAvailable;
         setMenuItem('retry', active || !hasArchive,
-            active ? 'Задача ещё выполняется' : (!hasArchive ? 'Архив задачи удалён' : ''));
-        setMenuItem('download', !hasArchive, hasArchive ? '' : 'Архив задачи удалён');
-        setMenuItem('downloadSource', !hasSource, hasSource ? '' : 'Оригинал архива не сохранён или удалён');
-        setMenuItem('reuse', !hasSource, hasSource ? '' : 'Оригинал архива не сохранён или удалён');
+            active ? t('history.menu.retryActive') : (!hasArchive ? t('history.menu.archiveRemoved') : ''));
+        setMenuItem('download', !hasArchive, hasArchive ? '' : t('history.menu.archiveRemoved'));
+        setMenuItem('downloadSource', !hasSource, hasSource ? '' : t('history.menu.sourceMissing'));
+        setMenuItem('reuse', !hasSource, hasSource ? '' : t('history.menu.sourceMissing'));
         menu.hidden = false;
         const rect = btn.getBoundingClientRect();
         const mw = menu.offsetWidth;
@@ -1612,7 +2234,7 @@
         try {
             const res = await api('/api/jobs/' + id + '/' + kind);
             if (!res.ok) {
-                appendLog('Ошибка скачивания: ' + await errorText(res));
+                appendLog(t('log.downloadError', {error: await errorText(res)}));
                 return;
             }
             const blob = await res.blob();
@@ -1624,7 +2246,7 @@
             }
             saveBlob(blob, name);
         } catch (e) {
-            appendLog('Ошибка запроса: ' + e);
+            appendLog(t('log.requestError', {error: e}));
         }
     }
 
@@ -1632,26 +2254,27 @@
         try {
             const res = await api('/api/jobs/' + id + '/reuse', { method: 'POST' });
             if (!res.ok) {
-                appendLog('Ошибка возврата архива: ' + await errorText(res));
+                appendLog(t('log.reuseError', {error: await errorText(res)}));
                 return;
             }
             const p = await res.json();
             const a = makeArchive(p);
             archives.push(a);
             $('archives').appendChild(buildArchiveCard(a));
-            appendLog('Архив «' + (p.fileName || '') + '» добавлен из истории — выберите параметры и импортируйте');
+            appendLog(t('log.archiveReused', {name: p.fileName || ''}));
             const cards = $('archives').querySelectorAll('.archive-card');
             if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
             scheduleCompare();
         } catch (e) {
-            appendLog('Ошибка запроса: ' + e);
+            appendLog(t('log.requestError', {error: e}));
         }
     }
 
     async function showJobLog(id) {
         const viewKey = 'job:' + id;
         logView = viewKey;
-        logViewTitle = 'Лог задачи ' + id + ' (загрузка…)';
+        logTitleKey = 'log.jobLoading';
+        logTitleParams = { id };
         logFileName = 'job-' + id + '.log';
         logLoading = true;
         updateLogControls();
@@ -1659,24 +2282,25 @@
             const res = await api('/api/jobs/' + id + '?since=0');
             const j = await res.json();
             if (logView !== viewKey) return;
-            logViewTitle = 'Лог задачи ' + id + ' (' + j.status + ')';
+            logTitleKey = 'log.jobTitle';
+            logTitleParams = { id, status: j.status };
             logLoading = false;
             setLogDisplayLines(j.log || [], {scrollBottom: true});
-            $('statusLine').textContent = 'Задача ' + id + ' — ' + j.status;
+            setStatusFn(() => t('history.jobStatus', {id, status: jobStatusLabel(j.status)}));
         } catch (e) {
             if (logView !== viewKey) return;
-            setLogDisplayLines(['Не удалось загрузить лог: ' + e], {scrollBottom: true});
+            setLogDisplayLines([t('log.jobLogLoadError', {error: e})], {scrollBottom: true});
         }
     }
 
     function retryJob(id) {
         (async () => {
             const res = await api('/api/jobs/' + id + '/retry', { method: 'POST' });
-            if (!res.ok) { appendLog('Ошибка повтора: ' + await errorText(res)); return; }
+            if (!res.ok) { appendLog(t('log.retryError', {error: await errorText(res)})); return; }
             const data = await res.json();
             resetLiveLog();
             showLiveLog();
-            appendLog('Задача повторена, новый id: ' + data.jobId);
+            appendLog(t('log.jobRetried', {id: data.jobId}));
             pollJobs([data.jobId]);
         })();
     }
@@ -1687,6 +2311,8 @@
         location.href = '/login.html';
     };
 
+    SII18n.applyI18n(document);
+    updateHeaderControls();
     setProfileExpanded(true, false);
     updateProfileHint();
     loadVersion();

@@ -253,6 +253,7 @@ public class ImporterController {
         }
 
         String effectivePassword = resolvePassword(req.password, req.profile, baseUrl, username);
+        String lang = ImportQueueService.normalizeLang(req.lang);
 
         if (req.archives == null || req.archives.isEmpty()) {
             throw new IllegalArgumentException("no archives selected");
@@ -313,7 +314,7 @@ public class ImporterController {
                 queue.submit(p.jobId(), p.jobDir().toString(), p.fileName(), p.targetName(),
                         baseUrl, username, effectivePassword, p.endpoint(),
                         p.removeDb(), p.syncColumns(), p.syncMetrics(), p.selectionJson(),
-                        p.dbOverridesJson());
+                        p.dbOverridesJson(), lang);
                 jobIds.add(p.jobId());
             }
         } catch (Exception e) {

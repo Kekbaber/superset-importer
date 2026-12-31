@@ -73,6 +73,32 @@ class JobStoreTest {
     }
 
     @Test
+    void jobLanguageIsPersistedAndMissingLanguageStaysNull() {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        try {
+            Job job = new Job();
+            job.setId(UUID.randomUUID().toString());
+            job.setStatus("DONE");
+            job.setEndpoint("assets");
+            job.setLang("en");
+            job.setCreatedAt(JobStore.now());
+            store.update(job);
+            assertEquals("en", store.get(job.getId()).getLang());
+
+            Job old = new Job();
+            old.setId(UUID.randomUUID().toString());
+            old.setStatus("DONE");
+            old.setEndpoint("assets");
+            old.setCreatedAt(JobStore.now());
+            store.update(old);
+            assertNull(store.get(old.getId()).getLang());
+        } finally {
+            store.close();
+        }
+    }
+
+    @Test
     void undecryptableJobPasswordDoesNotBreakList() throws Exception {
         SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
         Path db = tmp.resolve("importer").toAbsolutePath();

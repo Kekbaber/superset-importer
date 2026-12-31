@@ -1,49 +1,84 @@
 [
   {
+    "version": "1.10.0",
+    "date": "2026-12-30",
+    "released": false,
+    "title": "Английский интерфейс, тёмная тема и ссылка на GitHub",
+    "title_en": "English UI, dark theme, and GitHub link",
+    "changes": [
+      {
+        "type": "added",
+        "text": "Английский интерфейс и выбор языка (RU/EN): по умолчанию язык определяется по языку браузера, журналы импорта также переведены",
+        "text_en": "English UI and language picker (RU/EN): the language defaults to the browser language, and import logs are localized too"
+      },
+      {
+        "type": "added",
+        "text": "Тёмная тема с выбором режима «светлая/тёмная/системная»",
+        "text_en": "Dark theme with a light/dark/system mode picker"
+      },
+      {
+        "type": "added",
+        "text": "Ссылка на репозиторий GitHub в окне «Что изменилось»",
+        "text_en": "GitHub repository link in the \"What's changed\" modal"
+      }
+    ]
+  },
+  {
     "version": "1.9.2",
     "date": "2026-12-30",
     "released": true,
     "title": "Подмена БД, доступ по локальной сети, обновления и история изменений",
+    "title_en": "DB override, LAN access, updates, and changelog",
     "changes": [
       {
         "type": "added",
-        "text": "Выбор целевой БД для датасетов перед импортом (включая новые датасеты) с проверкой БД на целевом Superset и автоматическим sparse-режимом"
+        "text": "Выбор целевой БД для датасетов перед импортом (включая новые датасеты) с проверкой БД на целевом Superset и автоматическим sparse-режимом",
+        "text_en": "Target database selection for datasets before import (including new datasets), with database validation on the target Superset and automatic sparse mode"
       },
       {
         "type": "added",
-        "text": "Кнопка «Что изменилось» с историей изменений приложения в интерфейсе"
+        "text": "Кнопка «Что изменилось» с историей изменений приложения в интерфейсе",
+        "text_en": "\"What's changed\" button in the UI showing the application changelog"
       },
       {
         "type": "changed",
-        "text": "Портативная сборка (exe и Linux) по умолчанию слушает все интерфейсы и доступна из локальной сети; ограничить доступ можно через IMPORTER_BIND=127.0.0.1"
+        "text": "Портативная сборка (exe и Linux) по умолчанию слушает все интерфейсы и доступна из локальной сети; ограничить доступ можно через IMPORTER_BIND=127.0.0.1",
+        "text_en": "Portable builds (exe and Linux) now listen on all interfaces by default and are accessible on the local network; restrict access via IMPORTER_BIND=127.0.0.1"
       },
       {
         "type": "added",
-        "text": "Скрипты обновления портативной сборки (update.cmd/update.sh) с проверкой SHA-256, backup/rollback и сохранением data/"
+        "text": "Скрипты обновления портативной сборки (update.cmd/update.sh) с проверкой SHA-256, backup/rollback и сохранением data/",
+        "text_en": "Portable build update scripts (update.cmd/update.sh) with SHA-256 verification, backup/rollback, and data/ preservation"
       },
       {
         "type": "added",
-        "text": "Docker-образ публикуется в GHCR; добавлены host-скрипты обновления контейнера с backup и откатом"
+        "text": "Docker-образ публикуется в GHCR; добавлены host-скрипты обновления контейнера с backup и откатом",
+        "text_en": "Docker image is published to GHCR; host scripts for updating the container with backup and rollback were added"
       },
       {
         "type": "added",
-        "text": "Автоматический GitHub Release при изменении версии, публикация Windows/Linux архивов и файлов .sha256"
+        "text": "Автоматический GitHub Release при изменении версии, публикация Windows/Linux архивов и файлов .sha256",
+        "text_en": "Automatic GitHub Release when the version changes, publishing Windows/Linux archives and .sha256 files"
       },
       {
         "type": "fixed",
-        "text": "История задач и архивы корректно переносятся в другую папку или на другой компьютер: пути определяются относительно текущей uploads"
+        "text": "История задач и архивы корректно переносятся в другую папку или на другой компьютер: пути определяются относительно текущей uploads",
+        "text_en": "Job history and archives now move correctly to another folder or computer: paths are resolved relative to the current uploads folder"
       },
       {
         "type": "added",
-        "text": "Меню действий в истории задач: открыть лог, повторить, скачать отправленный или оригинальный архив, настроить заново"
+        "text": "Меню действий в истории задач: открыть лог, повторить, скачать отправленный или оригинальный архив, настроить заново",
+        "text_en": "Actions menu in job history: open log, retry, download sent or original archive, configure again"
       },
       {
         "type": "added",
-        "text": "Портативная сборка для Linux и автоматическая сборка Windows/Linux архивов в CI"
+        "text": "Портативная сборка для Linux и автоматическая сборка Windows/Linux архивов в CI",
+        "text_en": "Portable Linux build and automatic Windows/Linux archive builds in CI"
       },
       {
         "type": "added",
-        "text": "Сворачиваемая карточка профиля, загрузка архивов drag-and-drop, лицензия MIT"
+        "text": "Сворачиваемая карточка профиля, загрузка архивов drag-and-drop, лицензия MIT",
+        "text_en": "Collapsible profile card, drag-and-drop archive upload, MIT license"
       }
     ]
   },
@@ -52,14 +87,17 @@
     "date": "2026-12-29",
     "released": true,
     "title": "Исправления сравнения и импорта",
+    "title_en": "Comparison and import fixes",
     "changes": [
       {
         "type": "fixed",
-        "text": "Сравнение игнорирует технические id datasource и устаревшие id чартов после импорта"
+        "text": "Сравнение игнорирует технические id datasource и устаревшие id чартов после импорта",
+        "text_en": "Comparison now ignores technical datasource ids and stale chart ids after import"
       },
       {
         "type": "fixed",
-        "text": "Исправлены ложные статусы «изменится» у дашбордов и чартов после импорта"
+        "text": "Исправлены ложные статусы «изменится» у дашбордов и чартов после импорта",
+        "text_en": "Fixed false \"will change\" statuses for dashboards and charts after import"
       }
     ]
   },
@@ -68,18 +106,22 @@
     "date": "2026-12-29",
     "released": true,
     "title": "Портативный Windows exe и привязка существующих датасетов к БД цели",
+    "title_en": "Portable Windows exe and binding existing datasets to the target database",
     "changes": [
       {
         "type": "added",
-        "text": "Портативная сборка для Windows (SupersetImporter.exe) со встроенной JRE"
+        "text": "Портативная сборка для Windows (SupersetImporter.exe) со встроенной JRE",
+        "text_en": "Portable Windows build (SupersetImporter.exe) with a bundled JRE"
       },
       {
         "type": "added",
-        "text": "Привязка существующих на целевом сервере датасетов к его БД, catalog и schema при импорте через assets"
+        "text": "Привязка существующих на целевом сервере датасетов к его БД, catalog и schema при импорте через assets",
+        "text_en": "Binding datasets that already exist on the target server to its database, catalog, and schema during assets import"
       },
       {
         "type": "added",
-        "text": "Режим «Только дашборд (layout)» через assets + sparse"
+        "text": "Режим «Только дашборд (layout)» через assets + sparse",
+        "text_en": "\"Dashboard only (layout)\" mode via assets + sparse"
       }
     ]
   }

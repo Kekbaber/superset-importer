@@ -1,56 +1,250 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-i18n-doc-title="login.title">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Вход — Superset Importer</title>
+    <title>Superset Importer</title>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <script src="/assets/theme.js"></script>
+    <script src="/assets/i18n.js"></script>
     <style>
-        :root { --bg:#f4f6f9; --panel:#fff; --border:#dfe3e8; --text:#1a1f27; --muted:#667085; --accent:#1985a0; }
-        * { box-sizing:border-box; }
-        body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text);
-               display:flex; align-items:center; justify-content:center; min-height:100vh; }
-        .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:28px; width:340px; }
-        h1 { font-size:18px; margin:0 0 20px; text-align:center; }
-        label { color:var(--muted); font-size:13px; display:block; margin:10px 0 4px; }
-        input { width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
-        button { width:100%; margin-top:16px; padding:10px; background:var(--accent); color:#fff; border:none; border-radius:6px; font-size:14px; cursor:pointer; }
-        .err { color:#b3261e; font-size:13px; margin-top:12px; text-align:center; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        .shell { width: 100%; max-width: 340px; }
+        .toolbar {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 28px;
+            width: 100%;
+            box-shadow: var(--shadow);
+        }
+        h1 {
+            font-size: 18px;
+            margin: 0 0 20px;
+            text-align: center;
+            color: var(--text);
+        }
+        label {
+            color: var(--muted);
+            font-size: 13px;
+            display: block;
+            margin: 10px 0 4px;
+        }
+        input {
+            width: 100%;
+            padding: 9px 11px;
+            border: 1px solid var(--input-border);
+            border-radius: 6px;
+            font-size: 14px;
+            background: var(--input-bg);
+            color: var(--input-text);
+        }
+        input:focus {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+            border-color: var(--accent);
+        }
+        button[type="submit"] {
+            width: 100%;
+            margin-top: 16px;
+            padding: 10px;
+            background: var(--accent);
+            color: var(--accent-contrast);
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        button[type="submit"]:hover { background: var(--accent-hover); }
+        button[type="submit"]:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+        .err {
+            color: var(--err);
+            font-size: 13px;
+            margin-top: 12px;
+            text-align: center;
+        }
+        #themeBtn .theme-icon {
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        #themeBtn .theme-icon svg {
+            display: block;
+            width: 16px;
+            height: 16px;
+        }
+        #themeBtn[data-mode="light"] .theme-icon-light,
+        #themeBtn[data-mode="dark"] .theme-icon-dark,
+        #themeBtn[data-mode="system"] .theme-icon-system {
+            display: inline-flex;
+        }
     </style>
 </head>
 <body>
-<div class="card">
-    <h1>Superset Importer</h1>
-    <form method="post" action="/login" id="loginForm">
-        <label for="username">Логин</label>
-        <input type="text" id="username" name="username" autocomplete="username" autofocus>
-        <label for="password">Пароль</label>
-        <input type="password" id="password" name="password" autocomplete="current-password">
-        <button type="submit">Войти</button>
-        <div class="err" id="error"></div>
-    </form>
+<div class="shell">
+    <div class="toolbar">
+        <button type="button" id="themeBtn" class="icon-btn" data-mode="system">
+            <span class="theme-icon theme-icon-light" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+                </svg>
+            </span>
+            <span class="theme-icon theme-icon-dark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+            </span>
+            <span class="theme-icon theme-icon-system" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="12" rx="2"/>
+                    <path d="M8 20h8M12 16v4"/>
+                </svg>
+            </span>
+        </button>
+        <button type="button" id="langBtn" class="icon-btn" data-i18n-title="login.lang.toggle" data-i18n-aria-label="login.lang.toggle">EN</button>
+    </div>
+    <div class="card">
+        <h1 data-i18n="login.brand">Superset Importer</h1>
+        <form method="post" action="/login" id="loginForm">
+            <label for="username" data-i18n="login.username">Username</label>
+            <input type="text" id="username" name="username" autocomplete="username" autofocus>
+            <label for="password" data-i18n="login.password">Password</label>
+            <input type="password" id="password" name="password" autocomplete="current-password">
+            <button type="submit" data-i18n="login.submit">Sign in</button>
+            <div class="err" id="error" role="alert" aria-live="polite"></div>
+        </form>
+    </div>
 </div>
 <script>
-    function csrfToken() {
-        const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-        return m ? decodeURIComponent(m[1]) : '';
-    }
-    // Inject CSRF token as a hidden field before submitting.
-    document.getElementById('loginForm').addEventListener('submit', function (e) {
-        let input = document.querySelector('input[name="_csrf"]');
-        if (!input) {
-            input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = '_csrf';
-            this.appendChild(input);
+    (function () {
+        'use strict';
+
+        function csrfToken() {
+            const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+            return m ? decodeURIComponent(m[1]) : '';
         }
-        input.value = csrfToken();
-    });
-    const q = new URLSearchParams(location.search);
-    if (q.has('error')) {
-        document.getElementById('error').textContent = 'Неверный логин или пароль';
-    } else if (q.has('expired')) {
-        document.getElementById('error').textContent = 'Сессия истекла, войдите снова';
-    }
+
+        // Inject CSRF token as a hidden field before submitting.
+        document.getElementById('loginForm').addEventListener('submit', function (e) {
+            let input = document.querySelector('input[name="_csrf"]');
+            if (!input) {
+                input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = '_csrf';
+                this.appendChild(input);
+            }
+            input.value = csrfToken();
+        });
+
+        var i18n = window.SII18n;
+        var theme = window.SITheme;
+
+        i18n.registerMessages('ru', {
+            'login.title': 'Вход — Superset Importer',
+            'login.brand': 'Superset Importer',
+            'login.username': 'Логин',
+            'login.password': 'Пароль',
+            'login.submit': 'Войти',
+            'login.error.invalid': 'Неверный логин или пароль',
+            'login.error.expired': 'Сессия истекла, войдите снова',
+            'login.theme.toggle': 'Переключить тему (сейчас: {mode})',
+            'login.theme.light': 'светлая',
+            'login.theme.dark': 'тёмная',
+            'login.theme.system': 'как в системе',
+            'login.lang.toggle': 'Сменить язык'
+        });
+
+        i18n.registerMessages('en', {
+            'login.title': 'Sign in — Superset Importer',
+            'login.brand': 'Superset Importer',
+            'login.username': 'Username',
+            'login.password': 'Password',
+            'login.submit': 'Sign in',
+            'login.error.invalid': 'Invalid username or password',
+            'login.error.expired': 'Session expired, please sign in again',
+            'login.theme.toggle': 'Toggle theme (current: {mode})',
+            'login.theme.light': 'light',
+            'login.theme.dark': 'dark',
+            'login.theme.system': 'system',
+            'login.lang.toggle': 'Switch language'
+        });
+
+        var q = new URLSearchParams(location.search);
+        var errorReason = q.has('error') ? 'invalid' : (q.has('expired') ? 'expired' : null);
+
+        var errorEl = document.getElementById('error');
+        var themeBtn = document.getElementById('themeBtn');
+        var langBtn = document.getElementById('langBtn');
+
+        function applyError() {
+            if (!errorReason) {
+                errorEl.textContent = '';
+                return;
+            }
+            errorEl.textContent = i18n.t('login.error.' + errorReason);
+        }
+
+        function applyThemeButton() {
+            if (!theme || !themeBtn) {
+                return;
+            }
+            var mode = theme.getMode();
+            themeBtn.dataset.mode = mode;
+            var label = i18n.t('login.theme.toggle', {
+                mode: i18n.t('login.theme.' + mode)
+            });
+            themeBtn.title = label;
+            themeBtn.setAttribute('aria-label', label);
+        }
+
+        function applyLangButton() {
+            if (!langBtn || !i18n) {
+                return;
+            }
+            langBtn.textContent = i18n.getLang().toUpperCase();
+        }
+
+        function applyLanguage() {
+            i18n.applyI18n();
+            applyThemeButton();
+            applyLangButton();
+            applyError();
+        }
+
+        themeBtn.addEventListener('click', function () {
+            theme.cycleMode();
+        });
+        langBtn.addEventListener('click', function () {
+            i18n.toggleLang();
+        });
+
+        document.addEventListener('themechange', applyThemeButton);
+        document.addEventListener('i18nchange', applyLanguage);
+
+        applyLanguage();
+    })();
 </script>
 </body>
 </html>

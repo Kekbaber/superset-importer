@@ -172,6 +172,162 @@ class ImportQueueServiceTest {
     }
 
     @Test
+    void submitLocalizesLogsByLanguage() throws Exception {
+        HttpServer server = mockSupersetServer();
+        server.start();
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            Path jobDir = tmp.resolve("lang-job");
+            Files.createDirectories(jobDir);
+            Files.writeString(jobDir.resolve("a.zip"), "not-a-real-zip");
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            String overrides = "{\"db-1\":{\"databaseUuid\":\"db-2\",\"catalog\":\"cat\",\"schema\":\"sch\"}}";
+
+            String enId = UUID.randomUUID().toString();
+            queue.submit(enId, jobDir.toString(), "a.zip", "My dash", baseUrl,
+                    "user", "pass", "assets", true, false, false, null, overrides, "en");
+            Job enJob = waitForFinish(store, enId);
+            waitUntilInactive(queue, enId);
+            assertEquals("DONE", enJob.getStatus(), enJob.getError());
+            assertEquals("en", enJob.getLang());
+            assertEquals("en", queue.getJob(enId, 0).get("lang"));
+            String enLog = String.join("\n", enJob.getLog());
+            assertTrue(enLog.contains("Archives to import: 1"), enLog);
+            assertTrue(enLog.contains("Logging in to " + baseUrl + " ..."), enLog);
+            assertTrue(enLog.contains("Login complete"), enLog);
+            assertTrue(enLog.contains("CSRF token received"), enLog);
+            assertTrue(enLog.contains("Mode: Assets (full overwrite) | archive: a.zip"), enLog);
+            assertTrue(enLog.contains("Target: My dash"), enLog);
+            assertTrue(enLog.contains("Dataset DB override: db-1 -> db-2 (catalog=cat, schema=sch)"), enLog);
+            assertTrue(enLog.contains("DBs are not included (sparse) — they will not change"), enLog);
+            assertTrue(enLog.contains("OK: a.zip"), enLog);
+            assertFalse(hasCyrillic(enLog), enLog);
+
+            String ruId = UUID.randomUUID().toString();
+            queue.submit(ruId, jobDir.toString(), "a.zip", "My dash", baseUrl,
+                    "user", "pass", "assets", true, false, false, null, overrides, null);
+            Job ruJob = waitForFinish(store, ruId);
+            waitUntilInactive(queue, ruId);
+            assertEquals("DONE", ruJob.getStatus(), ruJob.getError());
+            assertEquals("ru", ruJob.getLang());
+            String ruLog = String.join("\n", ruJob.getLog());
+            assertTrue(ruLog.contains("Архивов к импорту: 1"), ruLog);
+            assertTrue(ruLog.contains("Вход выполнен"), ruLog);
+            assertTrue(ruLog.contains("CSRF токен получен"), ruLog);
+            assertTrue(ruLog.contains("Режим: Assets (полная перезапись) | архив: a.zip"), ruLog);
+            assertTrue(ruLog.contains("Объект: My dash"), ruLog);
+            assertTrue(ruLog.contains("Подмена БД датасетов: db-1 -> db-2 (catalog=cat, schema=sch)"), ruLog);
+            assertTrue(ruLog.contains("БД не включены (sparse) — не изменятся"), ruLog);
+            assertFalse(ruLog.contains("Archives to import:"), ruLog);
+            assertFalse(ruLog.contains("Login complete"), ruLog);
+        } finally {
+            queue.shutdown();
+            store.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void normalizeLangOnlyAcceptsExactEnglish() {
+        assertEquals("en", ImportQueueService.normalizeLang("en"));
+        assertEquals("ru", ImportQueueService.normalizeLang("ru"));
+        assertEquals("ru", ImportQueueService.normalizeLang(null));
+        assertEquals("ru", ImportQueueService.normalizeLang(""));
+        assertEquals("ru", ImportQueueService.normalizeLang("EN"));
+        assertEquals("ru", ImportQueueService.normalizeLang("de"));
+    }
+
+    @Test
+    void retryPreservesLanguageAndOldJobWithoutLangDefaultsToRussian() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            String enNewId = retryFixture(queue, store, "en");
+            Job enRetried = waitForFinish(store, enNewId);
+            waitUntilInactive(queue, enNewId);
+            assertEquals("en", enRetried.getLang());
+            String enLog = String.join("\n", enRetried.getLog());
+            assertTrue(enLog.contains("Archives to import: 1"), enLog);
+            assertFalse(hasCyrillic(enLog), enLog);
+
+            String oldNewId = retryFixture(queue, store, null);
+            Job ruRetried = waitForFinish(store, oldNewId);
+            waitUntilInactive(queue, oldNewId);
+            assertEquals("ru", ruRetried.getLang());
+            String ruLog = String.join("\n", ruRetried.getLog());
+            assertTrue(ruLog.contains("Архивов к импорту: 1"), ruLog);
+            assertFalse(ruLog.contains("Archives to import:"), ruLog);
+            assertEquals("ru", queue.getJob(oldNewId, 0).get("lang"));
+        } finally {
+            queue.shutdown();
+            store.close();
+        }
+    }
+
+    private String retryFixture(ImportQueueService queue, JobStore store, String lang) throws Exception {
+        String oldId = UUID.randomUUID().toString();
+        Path oldDir = tmp.resolve("uploads").resolve(oldId);
+        Files.createDirectories(oldDir);
+        Files.writeString(oldDir.resolve("a.zip"), "not-a-real-zip");
+        Job old = new Job();
+        old.setId(oldId);
+        old.setStatus("DONE");
+        old.setEndpoint("assets");
+        old.setLang(lang);
+        old.setArchiveDir(oldDir.toString());
+        old.setFileName("a.zip");
+        old.setBaseUrl("http://127.0.0.1:1");
+        old.setUsername("user");
+        old.setPassword("pass");
+        old.setCreatedAt(JobStore.now());
+        store.insert(old);
+        return queue.retry(oldId);
+    }
+
+    private static HttpServer mockSupersetServer() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String body;
+            if (path.equals("/api/v1/security/login")) {
+                body = "{\"access_token\":\"tok\"}";
+            } else if (path.equals("/api/v1/security/csrf_token/")) {
+                body = "{\"result\":\"csrf\"}";
+            } else if (path.equals("/api/v1/assets/import/")) {
+                exchange.getRequestBody().readAllBytes();
+                body = "{\"message\":\"OK\"}";
+            } else {
+                body = "{\"result\":[]}";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        return server;
+    }
+
+    private static boolean hasCyrillic(String text) {
+        return text.codePoints().anyMatch(c -> c >= 0x0400 && c <= 0x04FF);
+    }
+
+    @Test
     void retryCopiesOnlyFilteredZipNotSavedSourceSubfolder() throws Exception {
         SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
         JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
