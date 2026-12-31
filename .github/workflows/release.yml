@@ -53,18 +53,27 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           echo "Detected version: $version (tag v$version)"
 
-      - name: Check whether release tag already exists
+      - name: Check whether GitHub Release already exists
         id: tag
         shell: bash
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          tag_exists=false
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists; skipping release, building artifacts only."
+            tag_exists=true
+          fi
+          release_exists=false
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            release_exists=true
+          fi
+          if [[ "$release_exists" == "true" ]]; then
+            echo "Release $TAG already exists; skipping release, building artifacts only."
             echo "release_needed=false" >> "$GITHUB_OUTPUT"
           else
-            echo "Tag $TAG does not exist; release will be created after builds."
+            echo "Release $TAG is missing (tag exists: $tag_exists); release will be published after builds."
             echo "release_needed=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -224,22 +233,29 @@ jobs:
           ls -l
           cat ./*.sha256
 
-      - name: Re-check release tag before publishing
+      - name: Re-check tag and release before publishing
         id: check
         shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG appeared while building; skipping release."
-            echo "create_release=false" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG appeared while building; skipping release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
           else
-            echo "create_release=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       - name: Create version tag
-        if: steps.check.outputs.create_release == 'true'
+        if: steps.check.outputs.publish == 'true' && steps.check.outputs.tag_exists == 'false'
         shell: bash
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -249,7 +265,7 @@ jobs:
           git push origin "refs/tags/$TAG"
 
       - name: Publish GitHub Release
-        if: steps.check.outputs.create_release == 'true'
+        if: steps.check.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
