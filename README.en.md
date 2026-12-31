@@ -38,7 +38,7 @@ To pin a specific image version, set `IMPORTER_VERSION` in `.env` (defaults to `
 
 ```bash
 # .env
-IMPORTER_VERSION=1.10.0
+IMPORTER_VERSION=1.10.1
 ```
 
 Building locally from source is still supported:
@@ -71,14 +71,14 @@ You can also use the host scripts in `scripts/` (`update-docker.sh` for Linux/ma
 ```bash
 ./scripts/update-docker.sh --check            # only check the available version
 ./scripts/update-docker.sh                    # update to the latest release (with backup)
-./scripts/update-docker.sh --version 1.10.0    # specific version
+./scripts/update-docker.sh --version 1.10.1    # specific version
 ./scripts/update-docker.sh --no-backup        # skip the ./data backup
 ```
 
 ```powershell
 .\scripts\update-docker.ps1 -Check
 .\scripts\update-docker.ps1
-.\scripts\update-docker.ps1 -Version 1.10.0
+.\scripts\update-docker.ps1 -Version 1.10.1
 .\scripts\update-docker.ps1 -NoBackup
 ```
 
@@ -206,7 +206,7 @@ Profiles and history are stored in the `./data` volume and survive container res
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.10.0.jar
+java -jar target/superset-importer-1.10.1.jar
 ```
 
 Default port is 8090 (change via `--server.port=`).
@@ -223,7 +223,7 @@ The script builds the jar, runs `jpackage`, and creates:
 
 - `target\dist\SupersetImporter\` — ready-to-use folder: `SupersetImporter.exe`,
   `app\` and `runtime\` (no JRE required on the user's computer);
-- `target\dist\SupersetImporter-1.10.0-windows-x64.zip` — the same bundle as an archive
+- `target\dist\SupersetImporter-1.10.1-windows-x64.zip` — the same bundle as an archive
   (the folder root contains `VERSION` and the update scripts `update.cmd`/`update.ps1`).
 
 Usage:
@@ -319,14 +319,14 @@ Usage:
 update.cmd --check
 update.cmd
 update.cmd --no-restart
-update.cmd --file C:\Updates\SupersetImporter-1.10.0-windows-x64.zip
+update.cmd --file C:\Updates\SupersetImporter-1.10.1-windows-x64.zip
 ```
 
 ```bash
 ./update.sh --check
 ./update.sh
 ./update.sh --no-restart
-./update.sh --file ./SupersetImporter-1.10.0-linux-x64.tar.gz
+./update.sh --file ./SupersetImporter-1.10.1-linux-x64.tar.gz
 ```
 
 The flags are the same (PowerShell names are capitalized): `--check`/`-Check` —

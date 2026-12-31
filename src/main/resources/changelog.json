@@ -1,5 +1,29 @@
 [
   {
+    "version": "1.10.1",
+    "date": "2026-12-31",
+    "released": true,
+    "title": "Критичные исправления безопасности и стабильности",
+    "title_en": "Critical security and stability fixes",
+    "changes": [
+      {
+        "type": "fixed",
+        "text": "ZIP-архивы с небезопасными путями записей (path traversal, абсолютные пути, обратные слэши, управляющие символы) теперь отклоняются",
+        "text_en": "ZIP archives with unsafe entry paths (path traversal, absolute paths, backslashes, control characters) are now rejected"
+      },
+      {
+        "type": "fixed",
+        "text": "Профили с нерасшифровываемым паролем больше не теряются при сохранении или удалении других профилей",
+        "text_en": "Profiles with undecryptable passwords are no longer lost when saving or deleting other profiles"
+      },
+      {
+        "type": "fixed",
+        "text": "Задача импорта корректно завершается с ошибкой и освобождает очередь, даже если не удалось сохранить её стартовый статус в БД",
+        "text_en": "An import job now finishes with an error and releases the queue even if its startup status cannot be persisted to the database"
+      }
+    ]
+  },
+  {
     "version": "1.10.0",
     "date": "2026-12-31",
     "released": true,

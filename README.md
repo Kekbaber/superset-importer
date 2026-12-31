@@ -38,7 +38,7 @@ docker compose up -d
 
 ```bash
 # .env
-IMPORTER_VERSION=1.10.0
+IMPORTER_VERSION=1.10.1
 ```
 
 Локальная сборка из исходников по-прежнему поддерживается:
@@ -71,14 +71,14 @@ docker compose up -d
 ```bash
 ./scripts/update-docker.sh --check            # только проверить доступную версию
 ./scripts/update-docker.sh                    # обновить до последнего релиза (с backup)
-./scripts/update-docker.sh --version 1.10.0    # конкретная версия
+./scripts/update-docker.sh --version 1.10.1    # конкретная версия
 ./scripts/update-docker.sh --no-backup        # без backup ./data
 ```
 
 ```powershell
 .\scripts\update-docker.ps1 -Check
 .\scripts\update-docker.ps1
-.\scripts\update-docker.ps1 -Version 1.10.0
+.\scripts\update-docker.ps1 -Version 1.10.1
 .\scripts\update-docker.ps1 -NoBackup
 ```
 
@@ -206,7 +206,7 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
 
 ```bash
 mvn -DskipTests package
-java -jar target/superset-importer-1.10.0.jar
+java -jar target/superset-importer-1.10.1.jar
 ```
 
 Порт по умолчанию — 8090 (меняется через `--server.port=`).
@@ -225,7 +225,7 @@ package-windows.cmd
 
 - `target\dist\SupersetImporter\` — готовая папка: `SupersetImporter.exe`,
   `app\` и `runtime\` (JRE на компьютере пользователя не нужна);
-- `target\dist\SupersetImporter-1.10.0-windows-x64.zip` — тот же комплект архивом
+- `target\dist\SupersetImporter-1.10.1-windows-x64.zip` — тот же комплект архивом
   (в корне папки лежат `VERSION` с номером версии и скрипты обновления
   `update.cmd`/`update.ps1`).
 
@@ -322,14 +322,14 @@ GitHub Actions собирает Windows- и Linux-архивы автомати�
 update.cmd --check
 update.cmd
 update.cmd --no-restart
-update.cmd --file C:\Updates\SupersetImporter-1.10.0-windows-x64.zip
+update.cmd --file C:\Updates\SupersetImporter-1.10.1-windows-x64.zip
 ```
 
 ```bash
 ./update.sh --check
 ./update.sh
 ./update.sh --no-restart
-./update.sh --file ./SupersetImporter-1.10.0-linux-x64.tar.gz
+./update.sh --file ./SupersetImporter-1.10.1-linux-x64.tar.gz
 ```
 
 Флаги одинаковы (в PowerShell с большой буквы): `--check`/`-Check` — только
