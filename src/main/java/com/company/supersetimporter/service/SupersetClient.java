@@ -410,7 +410,9 @@ public class SupersetClient {
         int p = Math.max(1, page);
         int size = Math.max(1, Math.min(pageSize, 100));
         StringBuilder q = new StringBuilder();
-        q.append("(page:").append(p).append(",page_size:").append(size);
+        // Superset's REST API treats the `page` query parameter as zero-based,
+        // while our own API is 1-based (first page = 1).
+        q.append("(page:").append(p - 1).append(",page_size:").append(size);
         String term = search == null ? "" : search.trim();
         if (!term.isEmpty()) {
             q.append(",filters:!((col:dashboard_title,opr:ct,value:'")
