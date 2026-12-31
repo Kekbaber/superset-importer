@@ -128,6 +128,16 @@
         .ch-removed { background:var(--ch-removed-bg); color:var(--ch-removed-fg); }
         .ch-current { background:var(--ch-current-bg); color:var(--ch-current-fg); }
         .ch-unreleased { background:var(--ch-unreleased-bg); color:var(--ch-unreleased-fg); }
+        .tabs { display:flex; gap:6px; margin-bottom:16px; }
+        .tabs button.tab { background:var(--button-bg); color:var(--button-text); border:1px solid var(--border); }
+        .tabs button.tab.active { background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); }
+        .cat-list { border:1px solid var(--border); border-radius:6px; max-height:340px; overflow-y:auto; }
+        .cat-row { display:flex; gap:8px; align-items:center; padding:7px 10px; border-bottom:1px solid var(--border); font-size:13px; }
+        .cat-row:last-child { border-bottom:0; }
+        .cat-row .cat-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .cat-row .sub { color:var(--muted); font-size:11px; }
+        .cat-row.added { opacity:.6; }
+        .transfer-queue-empty { padding:8px 2px; }
     </style>
 </head>
 <body>
@@ -171,6 +181,12 @@
         </div>
     </div>
 
+    <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabImportBtn" data-i18n="tabs.import">Импорт</button>
+        <button type="button" class="tab" id="tabTransferBtn" data-i18n="tabs.transfer">Передача</button>
+    </div>
+
+    <div id="importTab">
     <div class="card archive-drop" id="archiveDropCard">
         <div class="row">
             <label data-i18n="static.archives">Архивы</label>
@@ -196,6 +212,51 @@
     <div class="card">
         <button class="primary" id="importBtn" data-i18n="static.importBtn">Импортировать</button>
         <div class="status-line" id="statusLine" style="margin-top:8px"></div>
+    </div>
+    </div>
+
+    <div id="transferTab" hidden>
+        <div class="card">
+            <div class="row">
+                <label data-i18n="transfer.source">Источник</label>
+                <select id="transferSourceProfile" style="min-width:180px"></select>
+                <label data-i18n="transfer.target">Получатель</label>
+                <select id="transferTargetProfile" style="min-width:180px"></select>
+            </div>
+            <div class="hint" data-i18n="transfer.profileHint">Выберите сохранённые профили: откуда забрать дашборды и куда их передать.</div>
+        </div>
+        <div class="card">
+            <div class="row">
+                <label data-i18n="transfer.catalogTitle">Дашборды источника</label>
+                <input type="text" id="transferSearch" class="wide" placeholder="поиск по названию" data-i18n-placeholder="transfer.searchPlaceholder">
+                <button id="transferLoadBtn" type="button" data-i18n="transfer.reload">Обновить список</button>
+            </div>
+            <div class="hint" id="transferCatalogHint"></div>
+            <div class="row" id="transferBulkRow" hidden>
+                <label class="check-inline"><input type="checkbox" id="transferSelectAll"> <span data-i18n="transfer.selectAll">Выбрать все</span></label>
+                <button id="transferAddSelected" type="button" data-i18n="transfer.addSelected">Добавить выбранные</button>
+            </div>
+            <div id="transferCatalog"></div>
+            <div class="row" id="transferMoreRow" hidden>
+                <button id="transferMoreBtn" type="button" data-i18n="transfer.more">Показать ещё</button>
+            </div>
+        </div>
+        <div class="card">
+            <div class="row" style="margin-bottom:6px">
+                <strong data-i18n="transfer.queueTitle">Очередь передачи</strong>
+                <span class="legend">
+                    <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
+                    <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
+                    <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
+                    <span id="transferCompareInfo" class="hint"></span>
+                </span>
+            </div>
+            <div id="transferQueue"></div>
+        </div>
+        <div class="card">
+            <button class="primary" id="transferBtn" data-i18n="transfer.btn">Передать</button>
+            <div class="status-line" id="transferStatusLine" style="margin-top:8px"></div>
+        </div>
     </div>
 
     <div class="card" id="logCard">
@@ -265,6 +326,40 @@
         'static.changelogBtn': 'Что изменилось',
         'static.logoutBtn': 'Выйти',
         'static.importBtn': 'Импортировать',
+
+        'tabs.import': 'Импорт',
+        'tabs.transfer': 'Передача',
+        'transfer.source': 'Источник',
+        'transfer.target': 'Получатель',
+        'transfer.profileHint': 'Выберите сохранённые профили: откуда забрать дашборды и куда их передать.',
+        'transfer.profilePlaceholder': '— выберите профиль —',
+        'transfer.catalogTitle': 'Дашборды источника',
+        'transfer.searchPlaceholder': 'поиск по названию',
+        'transfer.reload': 'Обновить список',
+        'transfer.more': 'Показать ещё',
+        'transfer.queueTitle': 'Очередь передачи',
+        'transfer.btn': 'Передать',
+        'transfer.needSource': 'Выберите профиль-источник, чтобы увидеть его дашборды.',
+        'transfer.loading': 'Загрузка списка дашбордов...',
+        'transfer.found': 'Найдено дашбордов: {total}',
+        'transfer.notFound': 'Дашборды не найдены.',
+        'transfer.add': 'Добавить',
+        'transfer.added': 'В очереди',
+        'transfer.selectAll': 'Выбрать все',
+        'transfer.addSelected': 'Добавить выбранные',
+        'transfer.queueEmpty': 'Очередь пуста — добавьте дашборды из списка источника.',
+        'transfer.exporting': 'Выгрузка архива с источника...',
+        'transfer.exportError': 'Ошибка выгрузки',
+        'transfer.retry': 'Повторить выгрузку',
+        'transfer.refreshSourceTitle': 'Обновить с источника (перекачать архив и сбросить настройки)',
+        'transfer.sourceChangeConfirm': 'Сменить источник? Добавленные в очередь дашборды и их настройки будут очищены.',
+        'transfer.needTarget': 'Выберите профиль-получатель.',
+        'transfer.noReady': 'В очереди нет готовых к передаче дашбордов.',
+        'transfer.confirm': 'Передать дашбордов: {count} в профиль «{target}»? Существующие сущности будут перезаписаны.',
+
+        'log.transferCatalogError': 'Ошибка загрузки дашбордов источника: {error}',
+        'log.transferExportError': 'Не удалось выгрузить дашборд «{name}»: {error}',
+        'log.transferWaitExport': 'Дождитесь завершения выгрузки архивов с источника',
 
         'header.langSwitchToEn': 'Переключить на English',
         'header.langSwitchToRu': 'Переключить на русский',
@@ -456,6 +551,40 @@
         'static.changelogBtn': "What's changed",
         'static.logoutBtn': 'Log out',
         'static.importBtn': 'Import',
+
+        'tabs.import': 'Import',
+        'tabs.transfer': 'Transfer',
+        'transfer.source': 'Source',
+        'transfer.target': 'Target',
+        'transfer.profileHint': 'Pick saved profiles: where to pull dashboards from and where to transfer them.',
+        'transfer.profilePlaceholder': '— select a profile —',
+        'transfer.catalogTitle': 'Source dashboards',
+        'transfer.searchPlaceholder': 'search by title',
+        'transfer.reload': 'Reload list',
+        'transfer.more': 'Show more',
+        'transfer.queueTitle': 'Transfer queue',
+        'transfer.btn': 'Transfer',
+        'transfer.needSource': 'Select a source profile to see its dashboards.',
+        'transfer.loading': 'Loading dashboards...',
+        'transfer.found': 'Dashboards found: {total}',
+        'transfer.notFound': 'No dashboards found.',
+        'transfer.add': 'Add',
+        'transfer.added': 'Queued',
+        'transfer.selectAll': 'Select all',
+        'transfer.addSelected': 'Add selected',
+        'transfer.queueEmpty': 'The queue is empty — add dashboards from the source list.',
+        'transfer.exporting': 'Exporting archive from the source...',
+        'transfer.exportError': 'Export failed',
+        'transfer.retry': 'Retry export',
+        'transfer.refreshSourceTitle': 'Refresh from source (re-download archive and reset settings)',
+        'transfer.sourceChangeConfirm': 'Change the source? Queued dashboards and their settings will be cleared.',
+        'transfer.needTarget': 'Select a target profile.',
+        'transfer.noReady': 'There are no dashboards ready to transfer in the queue.',
+        'transfer.confirm': 'Transfer {count} dashboard(s) to profile "{target}"? Existing entities will be overwritten.',
+
+        'log.transferCatalogError': 'Failed to load source dashboards: {error}',
+        'log.transferExportError': 'Failed to export dashboard "{name}": {error}',
+        'log.transferWaitExport': 'Wait until archives are exported from the source',
 
         'header.langSwitchToEn': 'Switch to English',
         'header.langSwitchToRu': 'Switch to Russian',
@@ -650,10 +779,19 @@
     let logCopyTimer = null;
     let histMenuJob = null;
     let histMenuBtn = null;
-    let targetDbs = [];
-    let targetDbsAttemptedKey = '';
-    let targetDbsLoadedKey = '';
-    let targetDbsSeq = 0;
+    let transferItems = [];
+    let transferExportQueue = [];
+    let transferExportActive = 0;
+    let transferSource = '';
+    let transferTarget = '';
+    let transferCatalog = [];
+    let transferCatalogPage = 0;
+    let transferCatalogTotal = 0;
+    let transferCatalogSeq = 0;
+    let transferCatalogTimer = null;
+    let transferCatalogSelected = new Set();
+    let transferCatalogHint = null;
+    let activeTab = 'import';
     let appVersion = '';
     let changelogCache = null;
     let changelogLoading = false;
@@ -661,8 +799,6 @@
     let historyJobs = [];
     let passwordPlaceholderKey = null;
     let analyzeHintKey = null;
-    let compareInfoState = null;
-    let statusState = null;
 
     function epLabel(key) {
         const k = 'endpoint.' + key + '.label';
@@ -876,19 +1012,26 @@
         return s ? s.substring(0, 8) : '—';
     }
 
-    function setStatus(key, params) {
-        statusState = key ? { key, params: params || null } : null;
-        refreshStatusLine();
+    function setViewStatus(view, key, params) {
+        view.statusState = key ? { key, params: params || null } : null;
+        refreshViewStatus(view);
     }
-    function setStatusFn(fn) {
-        statusState = fn || null;
-        refreshStatusLine();
+    function setViewStatusFn(view, fn) {
+        view.statusState = fn || null;
+        refreshViewStatus(view);
     }
-    function refreshStatusLine() {
-        const el = $('statusLine');
+    function refreshViewStatus(view) {
+        const el = view.statusEl();
         if (!el) return;
-        if (!statusState) { el.textContent = ''; return; }
-        el.textContent = typeof statusState === 'function' ? statusState() : t(statusState.key, statusState.params || undefined);
+        const state = view.statusState;
+        if (!state) { el.textContent = ''; return; }
+        el.textContent = typeof state === 'function' ? state() : t(state.key, state.params || undefined);
+    }
+    function setStatus(key, params) { setViewStatus(importView, key, params); }
+    function setStatusFn(fn) { setViewStatusFn(importView, fn); }
+    function refreshStatusLine() {
+        refreshViewStatus(importView);
+        refreshViewStatus(transferView);
     }
 
     function setAnalyzeHint(key) {
@@ -896,19 +1039,21 @@
         $('analyzeHint').textContent = analyzeHintKey ? t(analyzeHintKey) : '';
     }
 
-    function setCompareInfo(state) {
-        compareInfoState = state || null;
-        refreshCompareInfo();
+    function setViewCompareInfo(view, state) {
+        view.compare.info = state || null;
+        refreshViewCompareInfo(view);
     }
-    function refreshCompareInfo() {
-        const el = $('compareInfo');
-        if (!compareInfoState) { el.textContent = ''; return; }
-        if (compareInfoState.type === 'loading') {
+    function refreshViewCompareInfo(view) {
+        const el = view.compareInfoEl();
+        if (!el) return;
+        const info = view.compare.info;
+        if (!info) { el.textContent = ''; return; }
+        if (info.type === 'loading') {
             el.innerHTML = '<span class="spinner"></span>' + esc(t('compare.loading'));
             return;
         }
-        if (compareInfoState.type === 'counts') {
-            const c = compareInfoState.c;
+        if (info.type === 'counts') {
+            const c = info.c;
             el.textContent = t('compare.counts', {
                 newCount: c.NEW,
                 sameCount: c.SAME,
@@ -916,7 +1061,12 @@
             });
             return;
         }
-        el.textContent = t(compareInfoState.key, compareInfoState.params || undefined);
+        el.textContent = t(info.key, info.params || undefined);
+    }
+    function setCompareInfo(state) { setViewCompareInfo(importView, state); }
+    function refreshCompareInfo() {
+        refreshViewCompareInfo(importView);
+        refreshViewCompareInfo(transferView);
     }
 
     // ---- header controls (language / theme) ----
@@ -967,7 +1117,11 @@
         updateProfileHint();
         if (passwordPlaceholderKey) setPasswordPlaceholder(passwordPlaceholderKey);
         if (analyzeHintKey) setAnalyzeHint(analyzeHintKey);
-        renderArchives();
+        renderArchives(importView);
+        renderTransferQueue();
+        renderTransferCatalog();
+        refreshTransferCatalogHint();
+        populateTransferProfileSelects();
         refreshCompareInfo();
         renderHistory();
         updateLogControls();
@@ -1196,6 +1350,7 @@
         } else if (loadedProfile && list.some(p => p.name === loadedProfile)) {
             sel.value = loadedProfile;
         }
+        populateTransferProfileSelects();
     }
 
     function applyProfileToForm(p) {
@@ -1220,7 +1375,7 @@
             applyProfileToForm(p);
             if (profileTogglePref === '1') setProfileExpanded(true, false);
             else setProfileExpanded(false, false);
-            scheduleCompare();
+            scheduleCompare(importView);
         }
     }
 
@@ -1293,7 +1448,7 @@
         await loadProfiles();
         $('profileSelect').value = name;
         updateProfileHint();
-        scheduleCompare();
+        scheduleCompare(importView);
     };
 
     $('deleteBtn').onclick = async () => {
@@ -1318,9 +1473,72 @@
             const dirty = !p || p.baseUrl !== $('baseUrl').value || p.username !== $('username').value;
             activeProfile = dirty ? '' : loadedProfile;
             updateProfileHint();
-            if (!dirty) scheduleCompare();
+            if (!dirty) scheduleCompare(importView);
         });
     });
+
+    // ---- views (import tab + transfer queue share the archive card logic) ----
+    const importView = {
+        id: 'import',
+        rootId: 'archives',
+        items: () => archives,
+        removeArchive: a => { archives = archives.filter(x => x !== a); },
+        render: () => renderArchives(importView),
+        creds: importCreds,
+        targetDbs: [],
+        targetDbsAttemptedKey: '',
+        targetDbsLoadedKey: '',
+        targetDbsSeq: 0,
+        compare: { timer: null, seq: 0, abort: null, info: null },
+        statusState: null,
+        statusEl: () => $('statusLine'),
+        compareInfoEl: () => $('compareInfo'),
+        buttonId: 'importBtn',
+        allowRefreshSource: false
+    };
+    const transferView = {
+        id: 'transfer',
+        rootId: 'transferQueue',
+        items: () => transferItems.filter(x => x.preview),
+        removeArchive: a => {
+            transferItems = transferItems.filter(x => x !== a);
+            renderTransferCatalog();
+        },
+        render: () => renderTransferQueue(),
+        creds: transferTargetCreds,
+        targetDbs: [],
+        targetDbsAttemptedKey: '',
+        targetDbsLoadedKey: '',
+        targetDbsSeq: 0,
+        compare: { timer: null, seq: 0, abort: null, info: null },
+        statusState: null,
+        statusEl: () => $('transferStatusLine'),
+        compareInfoEl: () => $('transferCompareInfo'),
+        buttonId: 'transferBtn',
+        allowRefreshSource: true,
+        refreshSource: refreshTransferArchive
+    };
+
+    function importCreds() {
+        return {
+            baseUrl: $('baseUrl').value,
+            username: $('username').value,
+            password: $('password').value,
+            profile: activeProfile || null
+        };
+    }
+
+    function transferSourceCreds() {
+        const p = profilesCache.find(x => x.name === transferSource);
+        if (!p) return { baseUrl: '', username: '', password: '', profile: null };
+        return { baseUrl: p.baseUrl, username: p.username, password: '', profile: p.name };
+    }
+
+    function transferTargetCreds() {
+        const p = profilesCache.find(x => x.name === transferTarget);
+        if (!p) return { baseUrl: '', username: '', password: '', profile: null };
+        return { baseUrl: p.baseUrl, username: p.username, password: '', profile: p.name };
+    }
 
     // ---- archives model ----
     function makeArchive(preview) {
@@ -1470,20 +1688,20 @@
         return name + backend + ' · ' + short(db.uuid);
     }
 
-    function targetDbOptions(a, sourceUuid) {
+    function targetDbOptions(view, a, sourceUuid) {
         const ov = a.dbOverrides[sourceUuid];
         const cur = (ov && ov.databaseUuid) || '';
         let html = '<option value="">' + esc(t('dbmap.asInArchive')) + '</option>';
-        targetDbs.forEach(db => {
+        view.targetDbs.forEach(db => {
             html += `<option value="${esc(db.uuid)}"${db.uuid === cur ? ' selected' : ''}>${esc(targetDbLabel(db))}</option>`;
         });
-        if (cur && !targetDbs.some(db => db.uuid === cur)) {
+        if (cur && !view.targetDbs.some(db => db.uuid === cur)) {
             html += `<option value="${esc(cur)}" selected>${esc(t('dbmap.missingOption', {uuid: cur}))}</option>`;
         }
         return html;
     }
 
-    function dbMapHtml(a) {
+    function dbMapHtml(view, a) {
         const srcDbs = archiveSourceDbs(a);
         if (a.endpoint !== 'assets' || !srcDbs.length) return '';
         const rows = srcDbs.map(src => {
@@ -1494,14 +1712,14 @@
                 <span class="db-source" title="${esc(src.uuid)}"><span>${esc(src.name || t('dbmap.archiveDb'))}</span>
                 <span class="sub">${short(src.uuid)}${src.name ? ' · <code>' + esc(src.uuid) + '</code>' : ''}</span></span>
                 <span>→</span>
-                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="${esc(t('dbmap.targetTitle'))}">${targetDbOptions(a, src.uuid)}</select>
+                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="${esc(t('dbmap.targetTitle'))}">${targetDbOptions(view, a, src.uuid)}</select>
                 <input type="text" data-role="dbCatalog" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.catalogPlaceholder'))}" value="${esc(ov && ov.catalog ? ov.catalog : '')}"${disabled}>
                 <input type="text" data-role="dbSchema" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.schemaPlaceholder'))}" value="${esc(ov && ov.schema ? ov.schema : '')}"${disabled}>
             </div>`;
         }).join('');
-        const listState = targetDbs.length
+        const listState = view.targetDbs.length
             ? ''
-            : (targetDbsLoadedKey
+            : (view.targetDbsLoadedKey
                 ? '<div class="hint">' + esc(t('dbmap.emptyList')) + '</div>'
                 : '<div class="hint">' + esc(t('dbmap.listAfterCredentials')) + '</div>');
         return `<div class="db-map">
@@ -1513,14 +1731,16 @@
         </div>`;
     }
 
-    function refreshTargetDbSelects() {
-        document.querySelectorAll('#archives .db-map-row').forEach(row => {
+    function refreshTargetDbSelects(view) {
+        const root = $(view.rootId);
+        if (!root) return;
+        root.querySelectorAll('.db-map-row').forEach(row => {
             const card = row.closest('[data-upload]');
-            const a = archives.find(x => x.preview.uploadId === (card && card.dataset.upload));
+            const a = view.items().find(x => x.preview.uploadId === (card && card.dataset.upload));
             if (!a) return;
             const source = row.dataset.sourceDb;
             const sel = row.querySelector('select[data-role="dbTarget"]');
-            if (sel) sel.innerHTML = targetDbOptions(a, source);
+            if (sel) sel.innerHTML = targetDbOptions(view, a, source);
             const ov = a.dbOverrides[source];
             const disabled = !(ov && ov.databaseUuid);
             row.querySelectorAll('input[data-role="dbCatalog"], input[data-role="dbSchema"]').forEach(inp => {
@@ -1529,56 +1749,58 @@
         });
     }
 
-    async function loadTargetDbs(force = false) {
-        const base = $('baseUrl').value.trim();
-        const user = $('username').value.trim();
-        const pass = $('password').value;
-        if (base === '' || user === '' || (pass === '' && activeProfile === '')) {
-            targetDbs = [];
-            targetDbsAttemptedKey = '';
-            targetDbsLoadedKey = '';
-            refreshTargetDbSelects();
+    async function loadTargetDbs(view, force = false) {
+        const creds = view.creds();
+        const base = (creds.baseUrl || '').trim();
+        const user = (creds.username || '').trim();
+        const pass = creds.password || '';
+        const profile = creds.profile || '';
+        if (base === '' || user === '' || (pass === '' && profile === '')) {
+            view.targetDbs = [];
+            view.targetDbsAttemptedKey = '';
+            view.targetDbsLoadedKey = '';
+            refreshTargetDbSelects(view);
             return;
         }
-        const key = [base, user, pass, activeProfile || ''].join('|');
-        if (!force && targetDbsAttemptedKey === key) return;
-        targetDbsAttemptedKey = key;
-        if (targetDbsLoadedKey !== key) {
-            targetDbs = [];
-            targetDbsLoadedKey = '';
-            refreshTargetDbSelects();
+        const key = [base, user, pass, profile].join('|');
+        if (!force && view.targetDbsAttemptedKey === key) return;
+        view.targetDbsAttemptedKey = key;
+        if (view.targetDbsLoadedKey !== key) {
+            view.targetDbs = [];
+            view.targetDbsLoadedKey = '';
+            refreshTargetDbSelects(view);
         }
-        const seq = ++targetDbsSeq;
+        const seq = ++view.targetDbsSeq;
         try {
             const res = await api('/api/superset/databases', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
-                    baseUrl: $('baseUrl').value,
-                    username: $('username').value,
-                    password: $('password').value,
-                    profile: activeProfile || null
+                    baseUrl: base,
+                    username: user,
+                    password: pass,
+                    profile: profile || null
                 })
             });
-            if (seq !== targetDbsSeq) return;
+            if (seq !== view.targetDbsSeq) return;
             if (!res.ok) {
-                targetDbs = [];
-                targetDbsLoadedKey = '';
+                view.targetDbs = [];
+                view.targetDbsLoadedKey = '';
                 appendLog(t('log.targetDbsLoadError', {error: await errorText(res)}));
-                refreshTargetDbSelects();
+                refreshTargetDbSelects(view);
                 return;
             }
             const list = await res.json();
-            if (seq !== targetDbsSeq) return;
-            targetDbs = Array.isArray(list) ? list : [];
-            targetDbsLoadedKey = key;
-            refreshTargetDbSelects();
+            if (seq !== view.targetDbsSeq) return;
+            view.targetDbs = Array.isArray(list) ? list : [];
+            view.targetDbsLoadedKey = key;
+            refreshTargetDbSelects(view);
         } catch (e) {
-            if (seq !== targetDbsSeq) return;
-            targetDbs = [];
-            targetDbsLoadedKey = '';
+            if (seq !== view.targetDbsSeq) return;
+            view.targetDbs = [];
+            view.targetDbsLoadedKey = '';
             appendLog(t('log.targetDbsRequestError', {error: e}));
-            refreshTargetDbSelects();
+            refreshTargetDbSelects(view);
         }
     }
 
@@ -1614,12 +1836,14 @@
         }
     }
 
-    function archiveCard(a) {
-        return Array.from(document.querySelectorAll('#archives [data-upload]'))
+    function archiveCard(view, a) {
+        const root = $(view.rootId);
+        if (!root) return null;
+        return Array.from(root.querySelectorAll('[data-upload]'))
             .find(el => el.dataset.upload === a.preview.uploadId) || null;
     }
 
-    function buildArchiveCard(a) {
+    function buildArchiveCard(view, a) {
         const p = a.preview;
         const card = document.createElement('div');
         card.className = 'card archive-card';
@@ -1663,33 +1887,39 @@
         }
         if (!groupsHtml) groupsHtml = '<div class="hint">' + esc(t('archive.noEntities')) + '</div>';
 
+        const displayName = a.sourceTitle || p.fileName;
+        const refreshSourceBtn = (view.allowRefreshSource && a.dashboardId)
+            ? `<button class="mini" data-role="refreshSource" title="${esc(t('transfer.refreshSourceTitle'))}">↻</button>`
+            : '';
         card.innerHTML = `
             <div class="arc-head">
-                <span class="name">${esc(p.fileName)}</span>
+                <span class="name" title="${esc(p.fileName)}">${esc(displayName)}</span>
                 <span class="hint">${esc(t('archive.fileMeta', {size: (p.size / 1024).toFixed(1), type: p.metadataType || '—'}))}</span>
+                ${refreshSourceBtn}
                 <button class="mini" data-role="remove">✕</button>
             </div>
             <div class="opts"><label style="min-width:auto">${esc(t('archive.endpointLabel'))}</label>${opts}</div>
             <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(epHint(a.endpoint) || '')}</div>
-            ${dbMapHtml(a)}
+            ${dbMapHtml(view, a)}
             <div class="tree">${groupsHtml}</div>
         `;
         return card;
     }
 
-    function renderArchives() {
-        const root = $('archives');
+    function renderArchives(view) {
+        const root = $(view.rootId);
+        if (!root) return;
         root.innerHTML = '';
-        archives.forEach(a => root.appendChild(buildArchiveCard(a)));
+        view.items().forEach(a => root.appendChild(buildArchiveCard(view, a)));
     }
 
-    function rerenderArchive(a) {
-        const old = archiveCard(a);
-        if (old) old.replaceWith(buildArchiveCard(a));
+    function rerenderArchive(view, a) {
+        const old = archiveCard(view, a);
+        if (old) old.replaceWith(buildArchiveCard(view, a));
     }
 
-    function refreshArchiveStatuses(a) {
-        const card = archiveCard(a);
+    function refreshArchiveStatuses(view, a) {
+        const card = archiveCard(view, a);
         if (!card) return;
         card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
             const kind = row.dataset.kind;
@@ -1699,12 +1929,12 @@
         });
     }
 
-    function refreshAllStatuses() {
-        archives.forEach(refreshArchiveStatuses);
+    function refreshAllStatuses(view) {
+        view.items().forEach(a => refreshArchiveStatuses(view, a));
     }
 
-    function syncArchiveSelection(a) {
-        const card = archiveCard(a);
+    function syncArchiveSelection(view, a) {
+        const card = archiveCard(view, a);
         if (!card) return;
         card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
             const kind = row.dataset.kind;
@@ -1716,55 +1946,62 @@
         });
     }
 
-    function resetCompare() {
-        if (compareTimer) { clearTimeout(compareTimer); compareTimer = null; }
-        if (compareAbort) { compareAbort.abort(); compareAbort = null; }
-        compareSeq++;
-        archives.forEach(a => { a.compareStatus = {}; });
-        setCompareInfo(null);
+    function resetCompare(view) {
+        if (view.compare.timer) { clearTimeout(view.compare.timer); view.compare.timer = null; }
+        if (view.compare.abort) { view.compare.abort.abort(); view.compare.abort = null; }
+        view.compare.seq++;
+        view.items().forEach(a => { a.compareStatus = {}; });
+        setViewCompareInfo(view, null);
     }
 
-    function refreshCompareAfterArchivesChange() {
-        if (!archives.length) { resetCompare(); return; }
-        scheduleCompare(0);
+    function refreshCompareAfterArchivesChange(view) {
+        if (!view.items().length) { resetCompare(view); return; }
+        scheduleCompare(view, 0);
     }
 
-    // ---- archive events ----
-    $('archives').addEventListener('click', e => {
+    // ---- archive events (shared by import and transfer views) ----
+    function handleArchiveClick(view, e) {
         const refreshBtn = e.target.closest('button[data-role="refreshDbs"]');
         if (refreshBtn) {
-            loadTargetDbs(true);
+            loadTargetDbs(view, true);
+            return;
+        }
+        const cardEl = e.target.closest('[data-upload]');
+        if (!cardEl) return;
+        const a = view.items().find(x => x.preview.uploadId === cardEl.dataset.upload);
+        if (!a) return;
+        const refreshSourceBtn = e.target.closest('button[data-role="refreshSource"]');
+        if (refreshSourceBtn && view.allowRefreshSource) {
+            view.refreshSource(a);
             return;
         }
         const btn = e.target.closest('button[data-role="remove"]');
         if (!btn) return;
-        const cardEl = btn.closest('[data-upload]');
-        const uploadId = cardEl.dataset.upload;
-        archives = archives.filter(a => a.preview.uploadId !== uploadId);
-        cardEl.remove();
-        refreshCompareAfterArchivesChange();
-    });
+        view.removeArchive(a);
+        view.render();
+        refreshCompareAfterArchivesChange(view);
+    }
 
-    $('archives').addEventListener('change', e => {
+    function handleArchiveChange(view, e) {
         const card = e.target.closest('[data-upload]');
         if (!card) return;
-        const a = archives.find(x => x.preview.uploadId === card.dataset.upload);
+        const a = view.items().find(x => x.preview.uploadId === card.dataset.upload);
         if (!a) return;
         const role = e.target.dataset.role;
         if (role === 'endpoint') {
             a.endpoint = e.target.value;
             applyEndpointDefaults(a);
-            rerenderArchive(a);
-            scheduleCompare();
+            rerenderArchive(view, a);
+            scheduleCompare(view);
         } else if (role === 'removeDb') {
             a.removeDb = e.target.checked;
             if (a.removeDb) a.selection.databases.clear();
             addDependencies(a);
-            syncArchiveSelection(a);
-            scheduleCompare();
+            syncArchiveSelection(view, a);
+            scheduleCompare(view);
         } else if (role === 'remapDb') {
             a.remapDb = e.target.checked;
-            scheduleCompare();
+            scheduleCompare(view);
         } else if (role === 'dbTarget') {
             const source = e.target.dataset.sourceDb;
             const val = e.target.value;
@@ -1782,8 +2019,8 @@
                 addDependencies(a);
             }
             if (a.endpoint === 'assets' && !val) addDependencies(a);
-            rerenderArchive(a);
-            scheduleCompare();
+            rerenderArchive(view, a);
+            scheduleCompare(view);
         } else if (role === 'dbCatalog' || role === 'dbSchema') {
             const source = e.target.dataset.sourceDb;
             const ov = a.dbOverrides[source];
@@ -1791,7 +2028,7 @@
                 if (role === 'dbCatalog') ov.catalog = e.target.value;
                 else ov.schema = e.target.value;
             }
-            scheduleCompare();
+            scheduleCompare(view);
         } else if (role === 'syncColumns') {
             a.syncColumns = e.target.checked;
         } else if (role === 'syncMetrics') {
@@ -1806,10 +2043,13 @@
                 a.selection[kind].delete(uuid);
                 pruneUp(a);
             }
-            syncArchiveSelection(a);
-            scheduleCompare();
+            syncArchiveSelection(view, a);
+            scheduleCompare(view);
         }
-    });
+    }
+
+    $('archives').addEventListener('click', e => handleArchiveClick(importView, e));
+    $('archives').addEventListener('change', e => handleArchiveChange(importView, e));
 
     // ---- upload / preview ----
     async function analyzeFiles(files) {
@@ -1843,11 +2083,11 @@
             previews.forEach(p => {
                 const a = makeArchive(p);
                 archives.push(a);
-                $('archives').appendChild(buildArchiveCard(a));
+                $('archives').appendChild(buildArchiveCard(importView, a));
             });
             setAnalyzeHint(null);
             appendLog(t('log.analyzedCount', {count: previews.length}));
-            scheduleCompare();
+            scheduleCompare(importView);
         } catch (e) {
             appendLog(t('log.requestError', {error: e}));
             setAnalyzeHint(null);
@@ -1896,7 +2136,7 @@
     window.addEventListener('dragover', e => { if (dragHasFiles(e)) e.preventDefault(); });
     window.addEventListener('drop', e => { if (dragHasFiles(e)) e.preventDefault(); });
 
-    $('clearBtn').onclick = () => { archives = []; renderArchives(); resetCompare(); };
+    $('clearBtn').onclick = () => { archives = []; renderArchives(importView); resetCompare(importView); };
 
     // ---- import / compare payload ----
     function dbOverridesPayload(a) {
@@ -1912,8 +2152,8 @@
         return out;
     }
 
-    function archivesPayload() {
-        return archives.map(a => ({
+    function archivesPayload(view) {
+        return view.items().map(a => ({
             uploadId: a.preview.uploadId,
             endpoint: a.endpoint,
             removeDb: a.endpoint === 'assets' ? a.removeDb : false,
@@ -1931,44 +2171,42 @@
     }
 
     // ---- auto compare ----
-    let compareTimer = null;
-    let compareSeq = 0;
-    let compareAbort = null;
-
-    function hasCredentials() {
-        const base = $('baseUrl').value.trim();
-        const user = $('username').value.trim();
-        const pass = $('password').value;
-        return base !== '' && user !== '' && (pass !== '' || activeProfile !== '');
+    function hasCredentials(view) {
+        const c = view.creds();
+        const base = (c.baseUrl || '').trim();
+        const user = (c.username || '').trim();
+        return base !== '' && user !== '' && ((c.password || '') !== '' || !!c.profile);
     }
 
-    function scheduleCompare(delay = 300) {
-        if (compareTimer) clearTimeout(compareTimer);
-        compareTimer = setTimeout(() => { compareTimer = null; runCompare(); }, delay);
+    function scheduleCompare(view, delay = 300) {
+        if (view.compare.timer) clearTimeout(view.compare.timer);
+        view.compare.timer = setTimeout(() => { view.compare.timer = null; runCompare(view); }, delay);
     }
 
-    async function runCompare() {
-        if (compareAbort) { compareAbort.abort(); compareAbort = null; }
-        loadTargetDbs();
-        if (!archives.length) { setCompareInfo(null); return; }
-        if (!hasCredentials()) {
-            compareSeq++;
-            archives.forEach(a => { a.compareStatus = {}; });
-            refreshAllStatuses();
-            setCompareInfo({type: 'text', key: 'compare.needCredentials'});
+    async function runCompare(view) {
+        if (view.compare.abort) { view.compare.abort.abort(); view.compare.abort = null; }
+        loadTargetDbs(view);
+        const items = view.items();
+        if (!items.length) { setViewCompareInfo(view, null); return; }
+        if (!hasCredentials(view)) {
+            view.compare.seq++;
+            items.forEach(a => { a.compareStatus = {}; });
+            refreshAllStatuses(view);
+            setViewCompareInfo(view, {type: 'text', key: 'compare.needCredentials'});
             return;
         }
-        const seq = ++compareSeq;
+        const seq = ++view.compare.seq;
         const controller = new AbortController();
-        compareAbort = controller;
-        setCompareInfo({type: 'loading'});
+        view.compare.abort = controller;
+        setViewCompareInfo(view, {type: 'loading'});
+        const creds = view.creds();
         try {
             const body = {
-                baseUrl: $('baseUrl').value,
-                username: $('username').value,
-                password: $('password').value,
-                profile: activeProfile || null,
-                archives: archivesPayload()
+                baseUrl: creds.baseUrl,
+                username: creds.username,
+                password: creds.password || '',
+                profile: creds.profile || null,
+                archives: archivesPayload(view)
             };
             const res = await api('/api/archives/compare', {
                 method: 'POST',
@@ -1976,14 +2214,14 @@
                 body: JSON.stringify(body),
                 signal: controller.signal
             });
-            if (seq !== compareSeq) return;
+            if (seq !== view.compare.seq) return;
             if (!res.ok) {
-                setCompareInfo(null);
+                setViewCompareInfo(view, null);
                 appendLog(t('log.compareError', {error: await errorText(res)}));
                 return;
             }
             const data = await res.json();
-            if (seq !== compareSeq) return;
+            if (seq !== view.compare.seq) return;
             const byUpload = {};
             (data.results || []).forEach(r => {
                 byUpload[r.uploadId] = byUpload[r.uploadId] || {};
@@ -1992,7 +2230,7 @@
                     console.log('compare', r.kind, r.name || r.uuid, r.status, 'fields:', r.details);
                 }
             });
-            archives.forEach(a => {
+            items.forEach(a => {
                 const incoming = byUpload[a.preview.uploadId] || {};
                 const merged = Object.assign({}, a.compareStatus, incoming);
                 Object.keys(a.selection).forEach(kind => {
@@ -2003,31 +2241,33 @@
                 });
                 a.compareStatus = merged;
             });
-            refreshAllStatuses();
+            refreshAllStatuses(view);
             const c = { NEW: 0, SAME: 0, CHANGED: 0 };
             (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
-            setCompareInfo({type: 'counts', c});
+            setViewCompareInfo(view, {type: 'counts', c});
         } catch (e) {
             if (e && e.name === 'AbortError') return;
-            if (seq === compareSeq) {
-                setCompareInfo(null);
+            if (seq === view.compare.seq) {
+                setViewCompareInfo(view, null);
                 appendLog(t('log.compareRequestError', {error: e}));
             }
         } finally {
-            if (compareAbort === controller) compareAbort = null;
+            if (view.compare.abort === controller) view.compare.abort = null;
         }
     }
 
     // Re-compare when connection fields change.
     ['baseUrl', 'username', 'password'].forEach(id => {
-        $(id).addEventListener('change', () => scheduleCompare());
+        $(id).addEventListener('change', () => scheduleCompare(importView));
     });
 
     // ---- import ----
-    $('importBtn').onclick = async () => {
-        if (!archives.length) { appendLog(t('log.noArchives')); return; }
-        const target = $('baseUrl').value.trim() || '?';
-        const overrides = archives.filter(a => a.endpoint === 'assets'
+    async function startImport(view, opts) {
+        const items = view.items();
+        if (!items.length) { appendLog(t(opts.noItemsKey || 'log.noArchives')); return; }
+        const creds = view.creds();
+        const target = (creds.baseUrl || '').trim() || '?';
+        const overrides = items.filter(a => a.endpoint === 'assets'
             && Object.keys(dbOverridesPayload(a)).length > 0);
         if (overrides.length) {
             const lines = [];
@@ -2041,20 +2281,21 @@
             });
             if (!confirm(t('import.overrideConfirm', {list: lines.join('; ')}))) return;
         }
-        if (!confirm(t('import.confirm', {count: archives.length, target}))) return;
+        if (!opts.confirm({count: items.length, target})) return;
         const body = {
-            baseUrl: $('baseUrl').value,
-            username: $('username').value,
-            password: $('password').value,
-            profile: activeProfile || null,
-            archives: archivesPayload(),
+            baseUrl: creds.baseUrl,
+            username: creds.username,
+            password: creds.password || '',
+            profile: creds.profile || null,
+            archives: archivesPayload(view),
             lang: SII18n.getLang()
         };
 
-        $('importBtn').disabled = true;
+        const btn = $(view.buttonId);
+        btn.disabled = true;
         resetLiveLog();
         showLiveLog();
-        setStatus('import.queuing');
+        setViewStatus(view, 'import.queuing');
         try {
             const res = await api('/api/import', {
                 method: 'POST',
@@ -2063,25 +2304,31 @@
             });
             if (!res.ok) {
                 appendLog(t('log.importError', {error: await errorText(res)}));
-                $('importBtn').disabled = false;
-                setStatus(null);
+                btn.disabled = false;
+                setViewStatus(view, null);
                 return;
             }
             const data = await res.json();
-            pollJobs(data.jobIds || []);
+            pollJobs(data.jobIds || [], view);
         } catch (e) {
             appendLog(t('log.requestError', {error: e}));
-            $('importBtn').disabled = false;
-            setStatus(null);
+            btn.disabled = false;
+            setViewStatus(view, null);
         }
-    };
+    }
 
-    function pollJobs(jobIds) {
-        if (!jobIds.length) { $('importBtn').disabled = false; return; }
+    $('importBtn').onclick = () => startImport(importView, {
+        noItemsKey: 'log.noArchives',
+        confirm: params => confirm(t('import.confirm', params))
+    });
+
+    function pollJobs(jobIds, view = importView) {
+        const btn = $(view.buttonId);
+        if (!jobIds.length) { btn.disabled = false; return; }
         const since = {};
         const done = {};
         jobIds.forEach(id => since[id] = 0);
-        setStatus('import.inQueue', {count: jobIds.length});
+        setViewStatus(view, 'import.inQueue', {count: jobIds.length});
         async function tick() {
             for (const id of jobIds) {
                 if (done[id]) continue;
@@ -2107,13 +2354,13 @@
                 } catch (e) { /* retry on next tick */ }
             }
             const finishedCount = Object.keys(done).length;
-            setStatus('import.finishedCount', {done: finishedCount, total: jobIds.length});
+            setViewStatus(view, 'import.finishedCount', {done: finishedCount, total: jobIds.length});
             if (finishedCount < jobIds.length) {
                 setTimeout(tick, 1000);
             } else {
-                $('importBtn').disabled = false;
+                btn.disabled = false;
                 loadHistory();
-                if (archives.length) runCompare();
+                if (view.items().length) runCompare(view);
             }
         }
         tick();
@@ -2260,11 +2507,11 @@
             const p = await res.json();
             const a = makeArchive(p);
             archives.push(a);
-            $('archives').appendChild(buildArchiveCard(a));
+            $('archives').appendChild(buildArchiveCard(importView, a));
             appendLog(t('log.archiveReused', {name: p.fileName || ''}));
             const cards = $('archives').querySelectorAll('.archive-card');
             if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
-            scheduleCompare();
+            scheduleCompare(importView);
         } catch (e) {
             appendLog(t('log.requestError', {error: e}));
         }
@@ -2304,6 +2551,447 @@
             pollJobs([data.jobId]);
         })();
     }
+
+    // ---- transfer tab ----
+    function fillTransferSelect(id, current) {
+        const sel = $(id);
+        sel.innerHTML = '';
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = t('transfer.profilePlaceholder');
+        sel.appendChild(empty);
+        profilesCache.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.name;
+            opt.textContent = p.name;
+            sel.appendChild(opt);
+        });
+        if (current && profilesCache.some(p => p.name === current)) {
+            sel.value = current;
+        } else {
+            sel.value = '';
+        }
+        return sel.value;
+    }
+
+    function populateTransferProfileSelects() {
+        const prevSource = transferSource;
+        transferSource = fillTransferSelect('transferSourceProfile', transferSource);
+        transferTarget = fillTransferSelect('transferTargetProfile', transferTarget);
+        if (prevSource !== transferSource) {
+            transferCatalog = [];
+            transferCatalogTotal = 0;
+            transferCatalogPage = 0;
+            transferCatalogSelected.clear();
+            setTransferCatalogHint(transferSource ? null : { key: 'transfer.needSource' });
+            renderTransferCatalog();
+        }
+    }
+
+    function setTransferCatalogHint(state) {
+        transferCatalogHint = state || null;
+        refreshTransferCatalogHint();
+    }
+    function refreshTransferCatalogHint() {
+        const el = $('transferCatalogHint');
+        if (!el) return;
+        if (!transferCatalogHint) { el.textContent = ''; return; }
+        if (transferCatalogHint.text !== undefined) { el.textContent = transferCatalogHint.text; return; }
+        el.textContent = t(transferCatalogHint.key, transferCatalogHint.params || undefined);
+    }
+
+    function transferIsAdded(id) {
+        return transferItems.some(x => String(x.dashboardId) === String(id));
+    }
+
+    function renderTransferCatalog() {
+        const root = $('transferCatalog');
+        if (!root) return;
+        const bulk = $('transferBulkRow');
+        const more = $('transferMoreRow');
+        if (!transferCatalog.length) {
+            root.innerHTML = '';
+            bulk.hidden = true;
+            more.hidden = true;
+            return;
+        }
+        const visibleSelectable = transferCatalog.filter(it => !transferIsAdded(it.id));
+        root.innerHTML = '<div class="cat-list">' + transferCatalog.map(it => {
+            const id = String(it.id);
+            const added = transferIsAdded(it.id);
+            const checked = transferCatalogSelected.has(id) && !added;
+            const meta = [];
+            if (it.uuid) meta.push(it.uuid);
+            if (it.status) meta.push(it.status);
+            if (it.changedOn) meta.push(it.changedOn);
+            if (it.owners && it.owners.length) meta.push(it.owners.join(', '));
+            return `<div class="cat-row${added ? ' added' : ''}" data-id="${esc(id)}">
+                <input type="checkbox" data-role="catalogPick" data-id="${esc(id)}"${checked ? ' checked' : ''}${added ? ' disabled' : ''}>
+                <span class="cat-title" title="${esc(it.title || '')}">${esc(it.title || it.uuid || id)}
+                    <div class="sub">${esc(meta.join(' · '))}</div></span>
+                <button type="button" class="mini" data-role="catalogAdd" data-id="${esc(id)}"${added ? ' disabled' : ''}>${esc(added ? t('transfer.added') : t('transfer.add'))}</button>
+            </div>`;
+        }).join('') + '</div>';
+        bulk.hidden = false;
+        $('transferSelectAll').checked = visibleSelectable.length > 0
+            && visibleSelectable.every(it => transferCatalogSelected.has(String(it.id)));
+        $('transferAddSelected').disabled = !visibleSelectable.some(it => transferCatalogSelected.has(String(it.id)));
+        more.hidden = !(transferCatalog.length < transferCatalogTotal);
+    }
+
+    async function loadTransferCatalog(reset) {
+        const creds = transferSourceCreds();
+        if (!creds.profile) {
+            if (reset) {
+                transferCatalog = [];
+                transferCatalogTotal = 0;
+                transferCatalogPage = 0;
+                transferCatalogSelected.clear();
+                renderTransferCatalog();
+            }
+            setTransferCatalogHint({ key: 'transfer.needSource' });
+            return;
+        }
+        const page = reset ? 1 : transferCatalogPage + 1;
+        const seq = ++transferCatalogSeq;
+        setTransferCatalogHint({ key: 'transfer.loading' });
+        try {
+            const res = await api('/api/source/dashboards', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    baseUrl: creds.baseUrl,
+                    username: creds.username,
+                    password: creds.password || '',
+                    profile: creds.profile || null,
+                    search: $('transferSearch').value.trim(),
+                    page,
+                    pageSize: 50
+                })
+            });
+            if (seq !== transferCatalogSeq) return;
+            if (!res.ok) {
+                const err = await errorText(res);
+                if (reset) {
+                    transferCatalog = [];
+                    transferCatalogTotal = 0;
+                }
+                setTransferCatalogHint({ text: t('log.transferCatalogError', { error: err }) });
+                renderTransferCatalog();
+                appendLog(t('log.transferCatalogError', { error: err }));
+                return;
+            }
+            const data = await res.json();
+            if (seq !== transferCatalogSeq) return;
+            const items = Array.isArray(data.items) ? data.items : [];
+            if (reset) {
+                transferCatalog = items;
+                transferCatalogSelected.clear();
+            } else {
+                const known = new Set(transferCatalog.map(x => String(x.id)));
+                items.forEach(it => { if (!known.has(String(it.id))) transferCatalog.push(it); });
+            }
+            transferCatalogPage = page;
+            transferCatalogTotal = data.total != null ? data.total : transferCatalog.length;
+            setTransferCatalogHint(transferCatalogTotal === 0
+                ? { key: 'transfer.notFound' }
+                : { key: 'transfer.found', params: { total: transferCatalogTotal } });
+            renderTransferCatalog();
+        } catch (e) {
+            if (seq !== transferCatalogSeq) return;
+            if (reset) {
+                transferCatalog = [];
+                transferCatalogTotal = 0;
+            }
+            setTransferCatalogHint({ text: t('log.transferCatalogError', { error: e }) });
+            renderTransferCatalog();
+            appendLog(t('log.transferCatalogError', { error: e }));
+        }
+    }
+
+    function clearTransferQueue() {
+        transferItems = [];
+        transferExportQueue = [];
+        resetCompare(transferView);
+        renderTransferQueue();
+        renderTransferCatalog();
+    }
+
+    function enqueueDashboard(item) {
+        if (!item || transferIsAdded(item.id)) return;
+        const entry = {
+            dashboardId: item.id,
+            uuid: item.uuid || '',
+            sourceTitle: item.title || item.uuid || String(item.id),
+            status: 'pending',
+            error: null
+        };
+        transferItems.push(entry);
+        transferExportQueue.push(entry);
+        renderTransferQueue();
+        renderTransferCatalog();
+        pumpTransferExports();
+    }
+
+    function pumpTransferExports() {
+        while (transferExportActive < 3 && transferExportQueue.length) {
+            const entry = transferExportQueue.shift();
+            if (!transferItems.includes(entry) || entry.status !== 'pending') continue;
+            transferExportActive++;
+            exportTransferEntry(entry).finally(() => {
+                transferExportActive--;
+                pumpTransferExports();
+            });
+        }
+    }
+
+    async function exportTransferEntry(entry) {
+        entry.status = 'loading';
+        entry.error = null;
+        renderTransferQueue();
+        const creds = transferSourceCreds();
+        try {
+            const res = await api('/api/source/export', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    baseUrl: creds.baseUrl,
+                    username: creds.username,
+                    password: creds.password || '',
+                    profile: creds.profile || null,
+                    id: entry.dashboardId
+                })
+            });
+            if (!res.ok) {
+                throw new Error(await errorText(res));
+            }
+            const preview = await res.json();
+            if (!transferItems.includes(entry)) return;
+            const a = makeArchive(preview);
+            a.dashboardId = entry.dashboardId;
+            a.uuid = entry.uuid;
+            a.sourceTitle = entry.sourceTitle;
+            const idx = transferItems.indexOf(entry);
+            transferItems[idx] = a;
+            renderTransferQueue();
+            renderTransferCatalog();
+            scheduleCompare(transferView, 0);
+        } catch (e) {
+            if (!transferItems.includes(entry)) return;
+            entry.status = 'error';
+            entry.error = (e && e.message) ? e.message : String(e);
+            renderTransferQueue();
+            appendLog(t('log.transferExportError', { name: entry.sourceTitle, error: entry.error }));
+        }
+    }
+
+    function refreshTransferArchive(a) {
+        const idx = transferItems.indexOf(a);
+        if (idx < 0) return;
+        const entry = {
+            dashboardId: a.dashboardId,
+            uuid: a.uuid,
+            sourceTitle: a.sourceTitle,
+            status: 'pending',
+            error: null
+        };
+        transferItems[idx] = entry;
+        transferExportQueue.push(entry);
+        renderTransferQueue();
+        renderTransferCatalog();
+        pumpTransferExports();
+        scheduleCompare(transferView, 0);
+    }
+
+    function renderTransferQueue() {
+        const root = $('transferQueue');
+        if (!root) return;
+        root.innerHTML = '';
+        if (!transferItems.length) {
+            root.innerHTML = '<div class="hint transfer-queue-empty">' + esc(t('transfer.queueEmpty')) + '</div>';
+        } else {
+            transferItems.forEach(entry => {
+                if (entry.preview) {
+                    root.appendChild(buildArchiveCard(transferView, entry));
+                    return;
+                }
+                const card = document.createElement('div');
+                card.className = 'card archive-card';
+                card.dataset.dashboardId = String(entry.dashboardId);
+                if (entry.status === 'error') {
+                    card.innerHTML = `<div class="arc-head">
+                        <span class="name">${esc(entry.sourceTitle)}</span>
+                        <span class="hint" style="color:var(--warn-text)">${esc(t('transfer.exportError'))}: ${esc(entry.error || '')}</span>
+                        <button type="button" class="mini" data-role="retryExport" title="${esc(t('transfer.retry'))}">↻</button>
+                        <button type="button" class="mini" data-role="removeTransfer">✕</button>
+                    </div>`;
+                } else {
+                    card.innerHTML = `<div class="arc-head">
+                        <span class="name">${esc(entry.sourceTitle)}</span>
+                        <span class="hint"><span class="spinner"></span>${esc(t('transfer.exporting'))}</span>
+                        <button type="button" class="mini" data-role="removeTransfer">✕</button>
+                    </div>`;
+                }
+                root.appendChild(card);
+            });
+        }
+        const pending = transferItems.some(x => !x.preview && (x.status === 'pending' || x.status === 'loading'));
+        const ready = transferItems.some(x => x.preview);
+        const btn = $('transferBtn');
+        if (btn) btn.disabled = pending || !ready;
+    }
+
+    function findTransferEntryByCard(cardEl) {
+        const id = cardEl && cardEl.dataset.dashboardId;
+        return transferItems.find(x => !x.preview && String(x.dashboardId) === String(id));
+    }
+
+    $('transferQueue').addEventListener('click', e => {
+        const retry = e.target.closest('button[data-role="retryExport"]');
+        if (retry) {
+            const cardEl = retry.closest('[data-dashboard-id]');
+            const entry = findTransferEntryByCard(cardEl);
+            if (entry) {
+                entry.status = 'pending';
+                entry.error = null;
+                transferExportQueue.push(entry);
+                renderTransferQueue();
+                pumpTransferExports();
+            }
+            return;
+        }
+        const remove = e.target.closest('button[data-role="removeTransfer"]');
+        if (remove) {
+            const cardEl = remove.closest('[data-dashboard-id]');
+            const entry = findTransferEntryByCard(cardEl);
+            if (entry) {
+                transferItems = transferItems.filter(x => x !== entry);
+                transferExportQueue = transferExportQueue.filter(x => x !== entry);
+                renderTransferQueue();
+                renderTransferCatalog();
+                refreshCompareAfterArchivesChange(transferView);
+            }
+            return;
+        }
+        handleArchiveClick(transferView, e);
+    });
+    $('transferQueue').addEventListener('change', e => handleArchiveChange(transferView, e));
+
+    $('transferSourceProfile').addEventListener('change', e => {
+        const next = e.target.value;
+        if (next !== transferSource && transferItems.length) {
+            if (!confirm(t('transfer.sourceChangeConfirm'))) {
+                e.target.value = transferSource;
+                return;
+            }
+        }
+        transferSource = next;
+        transferCatalog = [];
+        transferCatalogTotal = 0;
+        transferCatalogPage = 0;
+        transferCatalogSelected.clear();
+        clearTransferQueue();
+        if (transferSource) {
+            loadTransferCatalog(true);
+        } else {
+            setTransferCatalogHint({ key: 'transfer.needSource' });
+        }
+    });
+
+    $('transferTargetProfile').addEventListener('change', e => {
+        transferTarget = e.target.value;
+        transferView.targetDbs = [];
+        transferView.targetDbsAttemptedKey = '';
+        transferView.targetDbsLoadedKey = '';
+        transferView.targetDbsSeq++;
+        transferItems.forEach(a => { if (a.preview) a.compareStatus = {}; });
+        renderTransferQueue();
+        scheduleCompare(transferView, 0);
+    });
+
+    $('transferSearch').addEventListener('input', () => {
+        if (transferCatalogTimer) clearTimeout(transferCatalogTimer);
+        transferCatalogTimer = setTimeout(() => {
+            transferCatalogTimer = null;
+            loadTransferCatalog(true);
+        }, 450);
+    });
+    $('transferSearch').addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (transferCatalogTimer) { clearTimeout(transferCatalogTimer); transferCatalogTimer = null; }
+            loadTransferCatalog(true);
+        }
+    });
+    $('transferLoadBtn').onclick = () => loadTransferCatalog(true);
+    $('transferMoreBtn').onclick = () => loadTransferCatalog(false);
+
+    $('transferCatalog').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-role="catalogAdd"]');
+        if (!btn) return;
+        const item = transferCatalog.find(x => String(x.id) === btn.dataset.id);
+        if (item) {
+            transferCatalogSelected.delete(btn.dataset.id);
+            enqueueDashboard(item);
+        }
+    });
+    $('transferCatalog').addEventListener('change', e => {
+        const cb = e.target.closest('input[data-role="catalogPick"]');
+        if (!cb) return;
+        if (cb.checked) transferCatalogSelected.add(cb.dataset.id);
+        else transferCatalogSelected.delete(cb.dataset.id);
+        $('transferSelectAll').checked = transferCatalog.length > 0
+            && transferCatalog.filter(it => !transferIsAdded(it.id))
+                .every(it => transferCatalogSelected.has(String(it.id)));
+        $('transferAddSelected').disabled = !transferCatalog.some(it =>
+            !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
+    });
+    $('transferSelectAll').addEventListener('change', e => {
+        const checked = e.target.checked;
+        transferCatalog.forEach(it => {
+            if (transferIsAdded(it.id)) return;
+            const id = String(it.id);
+            if (checked) transferCatalogSelected.add(id);
+            else transferCatalogSelected.delete(id);
+        });
+        renderTransferCatalog();
+    });
+    $('transferAddSelected').addEventListener('click', () => {
+        const toAdd = transferCatalog.filter(it =>
+            !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
+        toAdd.forEach(it => {
+            transferCatalogSelected.delete(String(it.id));
+            enqueueDashboard(it);
+        });
+    });
+
+    $('transferBtn').onclick = () => {
+        if (!transferTarget) { appendLog(t('transfer.needTarget')); return; }
+        if (transferItems.some(x => !x.preview && (x.status === 'pending' || x.status === 'loading'))) {
+            appendLog(t('log.transferWaitExport'));
+            return;
+        }
+        startImport(transferView, {
+            noItemsKey: 'transfer.noReady',
+            confirm: params => confirm(t('transfer.confirm', params))
+        });
+    };
+
+    function showTab(tab) {
+        activeTab = tab === 'transfer' ? 'transfer' : 'import';
+        $('importTab').hidden = activeTab !== 'import';
+        $('transferTab').hidden = activeTab !== 'transfer';
+        $('tabImportBtn').classList.toggle('active', activeTab === 'import');
+        $('tabTransferBtn').classList.toggle('active', activeTab === 'transfer');
+        if (activeTab === 'transfer') {
+            populateTransferProfileSelects();
+            renderTransferQueue();
+            renderTransferCatalog();
+            if (transferItems.some(x => x.preview)) scheduleCompare(transferView, 0);
+        }
+    }
+    $('tabImportBtn').onclick = () => showTab('import');
+    $('tabTransferBtn').onclick = () => showTab('transfer');
 
     // ---- logout ----
     $('logoutBtn').onclick = async () => {

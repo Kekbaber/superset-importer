@@ -20,6 +20,11 @@
         "type": "added",
         "text": "Ссылка на репозиторий GitHub в окне «Что изменилось»",
         "text_en": "GitHub repository link in the \"What's changed\" modal"
+      },
+      {
+        "type": "added",
+        "text": "Вкладка «Передача»: выбор дашбордов из профиля-источника с поиском, очередь передачи с предпросмотром, сравнением и настройками как у загруженных архивов, и отправка в профиль-получатель",
+        "text_en": "Transfer tab: pick dashboards from a source profile with search, a transfer queue with preview, comparison and settings just like uploaded archives, and send to a target profile"
       }
     ]
   },

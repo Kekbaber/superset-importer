@@ -122,6 +122,17 @@ docker run -d -p 8090:8090 -v "$PWD/data:/app/data" \
    - options: for `Assets` — "leave database untouched (sparse)", "bind datasets to target database", and the **"Dataset databases on target server"** block — choose an existing target database for each source database in the archive (plus optional `catalog`/`schema`); for `Datasets` — `sync_columns` / `sync_metrics`.
 5. Click "Import" — archives are queued (**sequentially**, one after another).
 
+### Profile-to-profile transfer
+
+The **Transfer** tab lets you pull dashboards straight from a source Superset and send them to a target server without exporting ZIP files manually:
+
+1. Choose saved **Source** and **Target** profiles.
+2. Find dashboards in the source list (title search, paging), add them one by one or select several and click "Add selected" — they go to the transfer queue.
+3. Each dashboard archive is exported from the source in the background (the queue card appears immediately). Queue cards support all the same settings as an uploaded archive: endpoint, entity selection, "don't touch databases" / remap, `sync_columns`/`sync_metrics`, target database binding, and comparison with the target. The `↻` button re-downloads the archive from the source and resets the card settings.
+4. Click **Transfer** — archives are queued for import into the target profile; logs and history are shared with the Import tab.
+
+The source profile user needs read access to dashboards and their related entities (export uses `/api/v1/dashboard/export/`).
+
 ### Server comparison (color indication)
 
 Immediately after archives are uploaded (as well as when selection/endpoint/login/password changes and after import) the service automatically requests the current state of the selected entities on the target Superset (by UUID) and highlights rows in the tree:
