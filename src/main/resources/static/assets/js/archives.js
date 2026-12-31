@@ -375,8 +375,11 @@ function archiveSummaryHtml(a) {
         chips.push(`<span class="summary-chip">${esc(t('archive.dbOverridesCount', { count: overrides }))}</span>`);
     }
     const statusCounts = { NEW: 0, SAME: 0, CHANGED: 0 };
-    Object.values(a.compareStatus || {}).forEach(info => {
-        if (info && statusCounts[info.status] !== undefined) statusCounts[info.status]++;
+    Object.keys(a.selection || {}).forEach(kind => {
+        a.selection[kind].forEach(uuid => {
+            const info = (a.compareStatus || {})[statusKey(kind, uuid)];
+            if (info && statusCounts[info.status] !== undefined) statusCounts[info.status]++;
+        });
     });
     const known = statusCounts.NEW + statusCounts.SAME + statusCounts.CHANGED;
     const statuses = known > 0
@@ -500,7 +503,18 @@ function refreshAllStatuses(view) {
     view.items().forEach(a => refreshArchiveStatuses(view, a));
 }
 
+function pruneCompareStatus(a) {
+    const valid = new Set();
+    Object.keys(a.selection || {}).forEach(kind => {
+        a.selection[kind].forEach(uuid => valid.add(statusKey(kind, uuid)));
+    });
+    Object.keys(a.compareStatus || {}).forEach(key => {
+        if (!valid.has(key)) delete a.compareStatus[key];
+    });
+}
+
 function syncArchiveSelection(view, a) {
+    pruneCompareStatus(a);
     const card = archiveCard(view, a);
     if (!card) return;
     card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
@@ -568,6 +582,7 @@ export function handleArchiveChange(view, e) {
     if (role === 'endpoint') {
         a.endpoint = e.target.value;
         applyEndpointDefaults(a);
+        a.compareStatus = {};
         rerenderArchive(view, a);
         scheduleCompare(view);
     } else if (role === 'removeDb') {
@@ -721,11 +736,11 @@ export async function runCompare(view) {
         });
         items.forEach(a => {
             const incoming = byUpload[a.preview.uploadId] || {};
-            const merged = Object.assign({}, a.compareStatus, incoming);
+            const merged = {};
             Object.keys(a.selection).forEach(kind => {
                 a.selection[kind].forEach(uuid => {
                     const key = statusKey(kind, uuid);
-                    if (!incoming[key]) delete merged[key];
+                    if (incoming[key]) merged[key] = incoming[key];
                 });
             });
             a.compareStatus = merged;
