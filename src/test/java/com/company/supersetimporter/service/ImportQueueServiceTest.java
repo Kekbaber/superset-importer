@@ -375,6 +375,89 @@ class ImportQueueServiceTest {
     }
 
     @Test
+    void rejectedSubmitMarksJobErrorAndClearsActive() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            Path dir = tmp.resolve("rejected-job");
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("a.zip"), "not-a-real-zip");
+            queue.shutdown();
+
+            String id = UUID.randomUUID().toString();
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                    () -> queue.submit(id, dir.toString(), "a.zip", "test", "http://127.0.0.1:1",
+                            "user", "pass", "assets", false, false, false, null));
+            assertEquals(503, ex.getStatusCode().value());
+
+            Job saved = store.get(id);
+            assertNotNull(saved);
+            assertEquals("ERROR", saved.getStatus());
+            assertTrue(saved.getError().contains("shutting down"));
+            assertNotNull(saved.getFinishedAt());
+            assertFalse(activeJobs(queue).containsKey(id));
+        } finally {
+            queue.shutdown();
+            store.close();
+        }
+    }
+
+    @Test
+    void rejectedRetryMarksNewJobErrorAndRemovesCopiedArchive() throws Exception {
+        SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
+        JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        CompareService compareService = new CompareService(archiveService, 2, 2, 4);
+        ImportQueueService queue = new ImportQueueService(
+                store, compareService,
+                tmp.resolve("uploads").toString(), tmp.resolve("logs").toString(),
+                50, 30, 2, 2);
+        try {
+            String oldId = UUID.randomUUID().toString();
+            Path oldDir = tmp.resolve("uploads").resolve(oldId);
+            Files.createDirectories(oldDir);
+            Files.writeString(oldDir.resolve("a.zip"), "not-a-real-zip");
+            Job old = new Job();
+            old.setId(oldId);
+            old.setStatus("DONE");
+            old.setEndpoint("assets");
+            old.setArchiveDir(oldDir.toString());
+            old.setFileName("a.zip");
+            old.setBaseUrl("http://127.0.0.1:1");
+            old.setUsername("user");
+            old.setPassword("pass");
+            old.setCreatedAt(JobStore.now());
+            store.insert(old);
+            queue.shutdown();
+
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                    () -> queue.retry(oldId));
+            assertEquals(503, ex.getStatusCode().value());
+
+            Job rejected = store.list(10).stream()
+                    .filter(j -> !oldId.equals(j.getId()))
+                    .findFirst().orElse(null);
+            assertNotNull(rejected, "rejected retry job must be recorded");
+            assertEquals("ERROR", rejected.getStatus());
+            assertTrue(rejected.getError().contains("shutting down"));
+            assertFalse(Files.exists(Path.of(rejected.getArchiveDir())),
+                    "copied archive of a rejected retry must be cleaned up");
+            assertFalse(activeJobs(queue).containsKey(rejected.getId()));
+        } finally {
+            queue.shutdown();
+            store.close();
+        }
+    }
+
+    @Test
     void retryCopiesFilteredZipAndSavedSourceSubfolder() throws Exception {
         SecretCrypto crypto = new SecretCrypto(tmp.resolve("secret.key").toString());
         JobStore store = new JobStore(tmp.resolve("importer").toString(), crypto);

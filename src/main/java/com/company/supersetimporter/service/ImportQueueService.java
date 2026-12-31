@@ -122,10 +122,28 @@ public class ImportQueueService {
         job.setDbOverridesJson(dbOverridesJson);
         job.setCreatedAt(JobStore.now());
         store.insert(job);
-
-        active.put(id, job);
-        executor.submit(() -> runJob(job));
+        startJob(job);
         return id;
+    }
+
+    private void startJob(Job job) {
+        active.put(job.getId(), job);
+        try {
+            executor.submit(() -> runJob(job));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            active.remove(job.getId(), job);
+            job.setStatus("ERROR");
+            job.setError("job queue is shutting down");
+            job.setFinishedAt(JobStore.now());
+            try {
+                store.update(job);
+            } catch (Exception persistError) {
+                LOGGER.warn("cannot persist rejected job {}: {}",
+                        job.getId(), persistError.toString());
+            }
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "job queue is shutting down");
+        }
     }
 
     public String retry(String id) {
@@ -202,9 +220,12 @@ public class ImportQueueService {
         job.setDbOverridesJson(old.getDbOverridesJson());
         job.setCreatedAt(JobStore.now());
         store.insert(job);
-
-        active.put(newId, job);
-        executor.submit(() -> runJob(job));
+        try {
+            startJob(job);
+        } catch (RuntimeException e) {
+            deleteDir(newDir);
+            throw e;
+        }
         return newId;
     }
 
