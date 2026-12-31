@@ -23,6 +23,7 @@ let transferCatalogTimer = null;
 let transferCatalogSelected = new Set();
 let transferCatalogHint = null;
 let transferCatalogLoading = false;
+let transferSourceKey = '';
 let transferTabActive = false;
 
 const SOURCE_STORAGE_KEY = 'supersetImporter.transferSource';
@@ -52,6 +53,27 @@ function transferTargetCreds() {
     const p = getProfiles().find(x => x.name === transferTarget);
     if (!p) return { baseUrl: '', username: '', password: '', profile: null };
     return { baseUrl: p.baseUrl, username: p.username, password: '', profile: p.name };
+}
+
+function sourceKeyFor(name) {
+    const p = getProfiles().find(x => x.name === name);
+    if (!p) return '';
+    return [p.name, p.baseUrl || '', p.username || ''].join('\u0000');
+}
+
+function currentTransferSourceKey() {
+    return sourceKeyFor(transferSource);
+}
+
+function clearTransferCatalogState() {
+    transferCatalogSeq++;
+    transferCatalogLoading = false;
+    transferCatalog = [];
+    transferCatalogTotal = 0;
+    transferCatalogPage = 0;
+    transferCatalogSelected.clear();
+    setTransferCatalogHint(null);
+    renderTransferCatalog();
 }
 
 export const transferView = {
@@ -101,16 +123,17 @@ function fillTransferSelect(id, current) {
 
 function populateTransferProfileSelects() {
     const prevSource = transferSource;
+    const prevKey = transferSourceKey;
     transferSource = fillTransferSelect('transferSourceProfile', transferSource);
     transferTarget = fillTransferSelect('transferTargetProfile', transferTarget);
-    if (prevSource !== transferSource) {
-        transferCatalog = [];
-        transferCatalogTotal = 0;
-        transferCatalogPage = 0;
-        transferCatalogSelected.clear();
+    const nextKey = currentTransferSourceKey();
+    const changed = prevSource !== transferSource || prevKey !== nextKey;
+    transferSourceKey = nextKey;
+    if (changed) {
+        clearTransferCatalogState();
         setTransferCatalogHint(transferSource ? null : { key: 'transfer.needSource' });
-        renderTransferCatalog();
     }
+    return changed;
 }
 
 function ensureSourceSelected() {
@@ -127,6 +150,7 @@ function ensureSourceSelected() {
     if (!preferred) return '';
     transferSource = preferred;
     fillTransferSelect('transferSourceProfile', transferSource);
+    transferSourceKey = currentTransferSourceKey();
     storeSource(transferSource);
     return transferSource;
 }
@@ -225,6 +249,8 @@ function renderTransferCatalog() {
 async function loadTransferCatalog(reset) {
     const creds = transferSourceCreds();
     if (!creds.profile) {
+        transferCatalogSeq++;
+        transferCatalogLoading = false;
         if (reset) {
             transferCatalog = [];
             transferCatalogTotal = 0;
@@ -235,8 +261,10 @@ async function loadTransferCatalog(reset) {
         setTransferCatalogHint({ key: 'transfer.needSource' });
         return;
     }
+    const requestKey = [creds.profile, creds.baseUrl || '', creds.username || ''].join('\u0000');
     const page = reset ? 1 : transferCatalogPage + 1;
     const seq = ++transferCatalogSeq;
+    const isCurrent = () => seq === transferCatalogSeq && requestKey === currentTransferSourceKey();
     transferCatalogLoading = true;
     if (reset) {
         transferCatalog = [];
@@ -260,7 +288,7 @@ async function loadTransferCatalog(reset) {
                 pageSize: 50
             })
         });
-        if (seq !== transferCatalogSeq) return;
+        if (!isCurrent()) return;
         if (!res.ok) {
             const err = await errorText(res);
             if (reset) {
@@ -273,7 +301,7 @@ async function loadTransferCatalog(reset) {
             return;
         }
         const data = await res.json();
-        if (seq !== transferCatalogSeq) return;
+        if (!isCurrent()) return;
         const items = Array.isArray(data.items) ? data.items : [];
         if (reset) {
             transferCatalog = items;
@@ -299,7 +327,7 @@ async function loadTransferCatalog(reset) {
         setTransferCatalogHint({ key: 'transfer.selectHint' });
         renderTransferCatalog();
     } catch (e) {
-        if (seq !== transferCatalogSeq) return;
+        if (!isCurrent()) return;
         if (reset) {
             transferCatalog = [];
             transferCatalogTotal = 0;
@@ -308,7 +336,7 @@ async function loadTransferCatalog(reset) {
         setTransferCatalogHint({ text: t('log.transferCatalogError', { error: e }) });
         appendLog(t('log.transferCatalogError', { error: e }));
     } finally {
-        if (seq === transferCatalogSeq) transferCatalogLoading = false;
+        if (isCurrent()) transferCatalogLoading = false;
     }
 }
 
@@ -477,17 +505,14 @@ function findTransferEntryByCard(cardEl) {
 
 export function initTransfer() {
     document.addEventListener('importer:profiles-changed', () => {
-        populateTransferProfileSelects();
+        const sourceChanged = populateTransferProfileSelects();
         if (!transferTabActive) return;
-        if (!transferItems.length) {
-            const before = transferSource;
-            const selected = ensureSourceSelected();
-            if (selected && selected !== before) {
-                loadTransferCatalog(true);
-            } else if (!selected) {
-                setTransferCatalogHint({ key: 'transfer.needSource' });
-                renderCatalogState('empty', t('transfer.needSource'), false);
-            }
+        const selected = ensureSourceSelected();
+        if (!selected) {
+            setTransferCatalogHint({ key: 'transfer.needSource' });
+            renderCatalogState('empty', t('transfer.needSource'), false);
+        } else if (sourceChanged || (!transferCatalog.length && !transferCatalogLoading)) {
+            loadTransferCatalog(true);
         }
     });
     populateTransferProfileSelects();
@@ -540,11 +565,9 @@ export function initTransfer() {
             }
         }
         transferSource = next;
+        transferSourceKey = currentTransferSourceKey();
         storeSource(transferSource);
-        transferCatalog = [];
-        transferCatalogTotal = 0;
-        transferCatalogPage = 0;
-        transferCatalogSelected.clear();
+        clearTransferCatalogState();
         clearTransferQueue();
         if (transferSource) {
             loadTransferCatalog(true);
