@@ -27,10 +27,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -82,6 +86,63 @@ class ImporterControllerTest {
         // Only the original preview upload remains; the prepared job dir was removed.
         try (var dirs = Files.list(tmp.resolve("uploads"))) {
             assertEquals(List.of(uploadId), dirs.map(p -> p.getFileName().toString()).toList());
+        }
+    }
+
+    @Test
+    void submitFailureKeepsArchiveDirOfAlreadyQueuedJob() throws Exception {
+        ArchiveService archiveService = new ArchiveService(
+                tmp.resolve("uploads").toString(), 100, 1000, 500);
+        ArchivePreview preview = archiveService.storeAndPreview(List.of(new MockMultipartFile(
+                "files", "dash.zip", "application/zip", sampleZip()))).get(0);
+        String uploadId = preview.uploadId();
+
+        ImportQueueService queue = mock(ImportQueueService.class);
+        List<Path> submittedDirs = new java.util.ArrayList<>();
+        doAnswer(invocation -> {
+            submittedDirs.add(Path.of((String) invocation.getArgument(1)));
+            if (submittedDirs.size() == 2) {
+                throw new RuntimeException("submit failed");
+            }
+            return invocation.getArgument(0);
+        }).when(queue).submit(any(), any(), any(), any(), any(), any(), any(), any(),
+                anyBoolean(), anyBoolean(), anyBoolean(), any(), any(), any());
+
+        CompareService compareService = mock(CompareService.class);
+        when(compareService.resolveDatasetRemaps(anyString(), anyString(), anyString(), anyList()))
+                .thenReturn(Map.of());
+        ProfileStore profileStore = mock(ProfileStore.class);
+        ImporterController controller = new ImporterController(
+                profileStore, queue, archiveService, compareService);
+
+        ImportRequest req = new ImportRequest();
+        req.baseUrl = "http://superset.local";
+        req.username = "admin";
+        req.password = "secret";
+
+        ImportRequest.ArchiveSpec first = new ImportRequest.ArchiveSpec();
+        first.uploadId = uploadId;
+        first.endpoint = "assets";
+        first.removeDb = true;
+        first.selection.dashboards = List.of("dash-1");
+
+        ImportRequest.ArchiveSpec second = new ImportRequest.ArchiveSpec();
+        second.uploadId = uploadId;
+        second.endpoint = "assets";
+        second.removeDb = true;
+        second.selection.dashboards = List.of("dash-1");
+        req.archives = List.of(first, second);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> controller.importJob(req));
+        assertTrue(ex.getMessage().contains("submit failed"), ex.getMessage());
+
+        assertEquals(2, submittedDirs.size());
+        assertTrue(Files.exists(submittedDirs.get(0).resolve("dash.zip")),
+                "queued job archive must be kept");
+        assertFalse(Files.exists(submittedDirs.get(1)),
+                "unsubmitted prepared archive must be removed");
+        try (var dirs = Files.list(tmp.resolve("uploads"))) {
+            assertEquals(2, dirs.count(), "only original upload and queued job dir remain");
         }
     }
 

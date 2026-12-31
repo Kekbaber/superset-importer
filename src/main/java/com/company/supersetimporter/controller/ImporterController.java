@@ -325,6 +325,7 @@ public class ImporterController {
         // created job directories can be rolled back.
         List<PreparedJob> prepared = new ArrayList<>();
         List<Path> createdDirs = new ArrayList<>();
+        Set<Path> submittedDirs = new java.util.HashSet<>();
         List<String> jobIds = new ArrayList<>();
         try {
             for (ImportRequest.ArchiveSpec spec : req.archives) {
@@ -369,11 +370,16 @@ public class ImporterController {
                         baseUrl, username, effectivePassword, p.endpoint(),
                         p.removeDb(), p.syncColumns(), p.syncMetrics(), p.selectionJson(),
                         p.dbOverridesJson(), lang);
+                submittedDirs.add(p.jobDir());
                 jobIds.add(p.jobId());
             }
         } catch (Exception e) {
+            // Never delete an archive directory of a job that has already been
+            // accepted by the queue; only clean up not-yet-submitted preparations.
             for (Path dir : createdDirs) {
-                deleteJobDir(dir);
+                if (!submittedDirs.contains(dir)) {
+                    deleteJobDir(dir);
+                }
             }
             throw e;
         }
