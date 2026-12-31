@@ -172,7 +172,11 @@ function applyProfileToForm(p) {
 
 async function loadSelectedProfile() {
     const name = $('profileSelect').value;
-    if (!name) return;
+    if (!name) {
+        resetProfileForm();
+        notifyChange();
+        return;
+    }
     if (!profilesCache.some(p => p.name === name)) {
         await loadProfiles();
     }
@@ -274,9 +278,13 @@ async function deleteProfile() {
         danger: true
     }))) return;
     try {
-        await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
+        const res = await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
+        if (!res.ok) {
+            reportError(t('log.profileDeleteError', { error: await errorText(res) }));
+            return;
+        }
     } catch (e) {
-        reportError(String(e));
+        reportError(t('log.profileDeleteError', { error: e }));
         return;
     }
     const message = t('log.profileDeleted', { name });
