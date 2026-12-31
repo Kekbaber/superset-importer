@@ -4,284 +4,300 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Superset Importer</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/css/base.css">
+    <link rel="stylesheet" href="/assets/css/components.css">
+    <link rel="stylesheet" href="/assets/css/app.css">
     <script src="/assets/theme.js"></script>
     <script src="/assets/i18n.js"></script>
-    <style>
-        * { box-sizing:border-box; }
-        body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
-        .wrap { max-width:1000px; margin:20px auto; padding:0 16px; }
-        .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
-        h1 { font-size:20px; margin:0; }
-        .ver { font-size:12px; color:var(--muted); font-weight:400; margin-left:8px; }
-        .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
-        .archive-card { border-top:3px solid var(--accent); }
-        .archive-drop { transition:border-color .15s, background .15s, box-shadow .15s; }
-        .archive-drop.drag-over { border-color:var(--drop-border); background:var(--drop-bg); box-shadow:0 0 0 2px var(--drop-ring); }
-        .dropzone { border:2px dashed var(--border); border-radius:8px; padding:14px 16px; text-align:center; color:var(--muted); font-size:13px; cursor:pointer; margin-bottom:10px; user-select:none; transition:border-color .15s, color .15s, background .15s; }
-        .dropzone:hover, .dropzone:focus { border-color:var(--accent); color:var(--text); outline:none; }
-        .archive-drop.drag-over .dropzone { border-color:var(--drop-border); color:var(--accent); background:var(--dropzone-active-bg); }
-        .dropzone strong { color:var(--accent); }
-        .spinner { display:inline-block; width:10px; height:10px; border:2px solid var(--spinner-track);
-            border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite;
-            vertical-align:middle; margin-right:5px; }
-        @keyframes spin { to { transform:rotate(360deg); } }
-        .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
-        label { color:var(--muted); font-size:13px; min-width:70px; }
-        input[type=text], input[type=password], select { padding:8px 10px; border:1px solid var(--input-border); border-radius:6px; font-size:14px; background:var(--input-bg); color:var(--input-text); }
-        input[type=text].wide { flex:1; min-width:220px; }
-        button { padding:8px 14px; border:1px solid var(--button-border); border-radius:6px; background:var(--button-bg); color:var(--button-text); cursor:pointer; font-size:14px; }
-        button.primary { background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); }
-        button:disabled { opacity:.5; cursor:not-allowed; }
-        button.mini { padding:2px 8px; font-size:12px; }
-        .files { list-style:none; padding:0; margin:8px 0; }
-        .check { display:flex; gap:6px; align-items:center; font-size:14px; margin-bottom:6px; }
-        .check-inline { display:flex; gap:6px; align-items:center; font-size:13px; min-width:auto; color:var(--text); }
-        #log { background:var(--log-bg); color:var(--log-fg); font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; padding:12px; border-radius:6px; max-height:340px; overflow-y:auto; white-space:pre-wrap; word-break:break-all; }
-        .profile-summary { font-size:13px; color:var(--muted); margin:4px 0 2px 0; word-break:break-word; }
-        .profile-summary.dirty { color:var(--warn-text); }
-        .log-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
-        .log-title { color:var(--muted); font-size:13px; font-weight:600; margin-right:auto; }
-        .log-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-        .log-actions button { padding:3px 9px; font-size:12px; }
-        .log-actions label { min-width:0; display:inline-flex; gap:5px; align-items:center; font-size:12px; color:var(--text); cursor:pointer; }
-        .log-actions input { margin:0; }
-        #logCard.log-expanded { position:fixed; inset:16px; z-index:1000; margin:0; display:flex; flex-direction:column; box-shadow:var(--shadow-strong); }
-        #logCard.log-expanded #log { flex:1; min-height:0; max-height:none; }
-        body.log-expanded-open { overflow:hidden; }
-        .hint { color:var(--muted); font-size:12px; }
-        table.hist { width:100%; border-collapse:collapse; font-size:13px; }
-        table.hist th, table.hist td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
-        .badge { padding:2px 8px; border-radius:10px; font-size:11px; }
-        .b-DONE { background:var(--badge-done-bg); color:var(--badge-done-fg); }
-        .b-ERROR { background:var(--badge-error-bg); color:var(--badge-error-fg); }
-        .b-RUNNING { background:var(--badge-running-bg); color:var(--badge-running-fg); }
-        .b-QUEUED { background:var(--badge-queued-bg); color:var(--badge-queued-fg); }
-        .b-INTERRUPTED { background:var(--badge-interrupted-bg); color:var(--badge-interrupted-fg); }
-        .hist-actions { white-space:nowrap; }
-        .hist-actions button { padding:3px 8px; font-size:12px; }
-        .menu-toggle { padding:3px 10px !important; font-size:15px !important; line-height:1.1; }
-        .menu { position:fixed; z-index:2000; min-width:230px; background:var(--menu-bg); border:1px solid var(--border); border-radius:8px; box-shadow:var(--menu-shadow); padding:4px; }
-        .menu[hidden] { display:none; }
-        .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; border-radius:5px; padding:7px 10px; font-size:13px; color:var(--text); white-space:nowrap; }
-        .menu button:hover:not(:disabled) { background:var(--menu-hover); }
-        .menu-sep { height:1px; background:var(--border); margin:4px 2px; }
-        .status-line { color:var(--muted); font-size:13px; margin-bottom:6px; }
-        .arc-head { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
-        .arc-head .name { font-weight:600; }
-        .tree { border:1px solid var(--border); border-radius:6px; padding:10px 12px; }
-        .tree-group { margin-bottom:8px; }
-        .tree-group:last-child { margin-bottom:0; }
-        .tree-title { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; margin-bottom:4px; }
-        .tree-item { display:flex; gap:8px; align-items:center; font-size:13px; padding:4px 8px; border-left:3px solid transparent; border-radius:4px; margin:2px 0; }
-        .tree-item .sub { color:var(--muted); font-size:11px; }
-        .tree-item label { min-width:0; color:var(--text); display:block; }
-        .opts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
-        .dot { display:inline-block; width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
-        .dot-NEW { background:var(--dot-new); }
-        .dot-SAME { background:var(--dot-same); }
-        .dot-CHANGED { background:var(--dot-changed); }
-        .tree-item .st-label { margin-left:auto; font-size:11px; padding:1px 8px; border-radius:10px; white-space:nowrap; }
-        .tree-item .st-label[hidden] { display:none; }
-        .tree-item.st-NEW { background:var(--tree-new-bg); border-left-color:var(--tree-new-border); }
-        .tree-item.st-NEW .st-label { background:var(--tree-new-label-bg); color:var(--tree-new-label-fg); }
-        .tree-item.st-SAME { background:var(--tree-same-bg); border-left-color:var(--tree-same-border); }
-        .tree-item.st-SAME .st-label { background:var(--tree-same-label-bg); color:var(--tree-same-label-fg); }
-        .tree-item.st-CHANGED { background:var(--tree-changed-bg); border-left-color:var(--tree-changed-border); }
-        .tree-item.st-CHANGED .st-label { background:var(--tree-changed-label-bg); color:var(--tree-changed-label-fg); }
-        .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); align-items:center; margin-left:auto; }
-        .legend span { display:inline-flex; align-items:center; gap:5px; }
-        .legend .dot { margin-top:0; }
-        .db-map { border:1px dashed var(--border); border-radius:6px; padding:8px 10px; margin:0 0 10px 0; }
-        .db-map-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
-        .db-map-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px; }
-        .db-map-row .db-source { font-size:13px; display:flex; flex-direction:column; min-width:150px; }
-        .db-map-row .db-source .sub { color:var(--muted); font-size:11px; }
-        .db-map-row select { max-width:330px; }
-        .db-map-row input[type=text] { width:150px; font-size:13px; padding:6px 8px; }
-        .db-map-row input[type=text]:disabled { background:var(--input-disabled-bg); color:var(--input-disabled-fg); }
-        .db-map .hint { margin-top:6px; }
-        .head-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-        .icon-btn.lang-btn { font-size:12px; font-weight:600; letter-spacing:.02em; }
-        .modal-backdrop { position:fixed; inset:0; z-index:3000; background:var(--overlay); display:flex; align-items:center; justify-content:center; padding:16px; }
-        .modal-backdrop[hidden] { display:none; }
-        .modal-card { background:var(--panel); border-radius:10px; width:min(780px, 100%); max-height:min(86vh, 900px); display:flex; flex-direction:column; box-shadow:var(--shadow-strong); }
-        .modal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); }
-        .modal-title { font-size:16px; font-weight:600; }
-        .modal-body { padding:14px 16px 18px; overflow-y:auto; }
-        .changelog-footer { padding:10px 16px; border-top:1px solid var(--border); font-size:13px; }
-        .changelog-footer a { color:var(--accent); text-decoration:none; }
-        .changelog-footer a:hover { text-decoration:underline; }
-        .changelog-entry { padding:12px 0; border-bottom:1px solid var(--border); }
-        .changelog-entry:first-child { padding-top:0; }
-        .changelog-entry:last-child { border-bottom:0; padding-bottom:0; }
-        .changelog-version-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
-        .changelog-version { font-weight:600; font-size:15px; }
-        .changelog-entry-title { font-size:13px; color:var(--muted); margin-bottom:6px; }
-        .changelog-list { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; }
-        .changelog-list li { display:flex; gap:8px; align-items:flex-start; font-size:13px; line-height:1.35; }
-        .ch-badge { flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:8px; white-space:nowrap; margin-top:1px; }
-        .ch-added { background:var(--ch-added-bg); color:var(--ch-added-fg); }
-        .ch-changed { background:var(--ch-changed-bg); color:var(--ch-changed-fg); }
-        .ch-fixed { background:var(--ch-fixed-bg); color:var(--ch-fixed-fg); }
-        .ch-security { background:var(--ch-security-bg); color:var(--ch-security-fg); }
-        .ch-removed { background:var(--ch-removed-bg); color:var(--ch-removed-fg); }
-        .ch-current { background:var(--ch-current-bg); color:var(--ch-current-fg); }
-        .ch-unreleased { background:var(--ch-unreleased-bg); color:var(--ch-unreleased-fg); }
-        .tabs { display:flex; gap:6px; margin-bottom:16px; }
-        .tabs button.tab { background:var(--button-bg); color:var(--button-text); border:1px solid var(--border); }
-        .tabs button.tab.active { background:var(--accent); color:var(--accent-contrast); border-color:var(--accent); }
-        .cat-list { border:1px solid var(--border); border-radius:6px; max-height:340px; overflow-y:auto; }
-        .cat-row { display:flex; gap:8px; align-items:center; padding:7px 10px; border-bottom:1px solid var(--border); font-size:13px; }
-        .cat-row:last-child { border-bottom:0; }
-        .cat-row .cat-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .cat-row .sub { color:var(--muted); font-size:11px; }
-        .cat-row.added { opacity:.6; }
-        .transfer-queue-empty { padding:8px 2px; }
-    </style>
 </head>
 <body>
-<div class="wrap">
-    <div class="head">
-        <h1>Superset Importer <span class="ver" id="version"></span></h1>
-        <div class="head-actions">
+<header class="app-header">
+    <div class="app-header__inner">
+        <div class="brand">
+            <span class="brand__mark" aria-hidden="true">
+                <svg class="icon"><use href="/assets/icons.svg#i-transfer"></use></svg>
+            </span>
+            <div class="brand__text">
+                <h1>Superset Importer</h1>
+                <span class="ver" id="version"></span>
+            </div>
+        </div>
+        <div class="header-actions">
             <button id="langBtn" type="button" class="icon-btn lang-btn">RU</button>
-            <button id="themeBtn" type="button" class="icon-btn">◐</button>
-            <button id="changelogBtn" type="button" data-i18n="static.changelogBtn">Что изменилось</button>
-            <button id="logoutBtn" data-i18n="static.logoutBtn">Выйти</button>
+            <button id="themeBtn" type="button" class="icon-btn">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-monitor"></use></svg>
+            </button>
+            <button id="changelogBtn" type="button" class="btn btn-ghost btn-sm" title="Что изменилось" data-i18n-title="static.changelogBtn">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-history"></use></svg>
+                <span class="btn-label" data-i18n="static.changelogBtn">Что изменилось</span>
+            </button>
+            <button id="logoutBtn" type="button" class="icon-btn" title="Выйти" aria-label="Выйти" data-i18n-title="static.logoutBtn" data-i18n-aria-label="static.logoutBtn">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-logout"></use></svg>
+            </button>
         </div>
     </div>
+</header>
 
-    <div class="card" id="profileCard">
-        <div class="row">
-            <label data-i18n="static.profile">Профиль</label>
-            <select id="profileSelect" style="min-width:180px"></select>
-            <button id="profileToggleBtn" type="button" aria-expanded="true" aria-controls="profileDetails" data-i18n="profile.collapse">Свернуть ▴</button>
-            <button id="deleteBtn" data-i18n="static.delete">Удалить</button>
+<main class="app-main">
+    <section class="card profile-card" id="profileCard">
+        <div class="profile-top">
+            <div class="profile-identity">
+                <label for="profileSelect">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-globe"></use></svg>
+                    <span data-i18n="static.profile">Профиль</span>
+                </label>
+                <select id="profileSelect"></select>
+            </div>
+            <div class="profile-actions">
+                <button id="profileToggleBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="true" aria-controls="profileDetails">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-chevron-up"></use></svg>
+                    <span class="btn-label" data-i18n="profile.collapse">Свернуть</span>
+                </button>
+                <button id="deleteBtn" type="button" class="btn btn-ghost btn-sm btn-danger-ghost">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-trash"></use></svg>
+                    <span class="btn-label" data-i18n="static.delete">Удалить</span>
+                </button>
+            </div>
         </div>
         <div class="profile-summary" id="profileSummary" hidden></div>
-        <div id="profileDetails">
-            <div class="row">
-                <label data-i18n="static.name">Имя</label>
-                <input type="text" id="name" placeholder="имя профиля" data-i18n-placeholder="static.namePlaceholder" style="min-width:180px">
-                <button id="saveBtn" data-i18n="static.saveProfile">Сохранить профиль</button>
-                <button id="resetProfileBtn" data-i18n="static.clear">Очистить</button>
+        <div id="profileDetails" class="profile-details">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="name" data-i18n="static.name">Имя</label>
+                    <input type="text" id="name" placeholder="имя профиля" data-i18n-placeholder="static.namePlaceholder">
+                </div>
+                <div class="field">
+                    <label for="baseUrl" data-i18n="static.baseUrl">base URL</label>
+                    <input type="text" id="baseUrl" placeholder="http://host:8088">
+                </div>
+                <div class="field">
+                    <label for="username" data-i18n="static.login">Логин</label>
+                    <input type="text" id="username">
+                </div>
+                <div class="field">
+                    <label for="password" data-i18n="static.password">Пароль</label>
+                    <input type="password" id="password">
+                </div>
             </div>
-            <div class="hint" id="profileHint" style="margin:-4px 0 10px 0"></div>
-            <div class="row">
-                <label data-i18n="static.baseUrl">base URL</label>
-                <input type="text" id="baseUrl" class="wide" placeholder="http://host:8088">
-            </div>
-            <div class="row">
-                <label data-i18n="static.login">Логин</label>
-                <input type="text" id="username" style="min-width:160px">
-                <label style="min-width:auto" data-i18n="static.password">Пароль</label>
-                <input type="password" id="password" style="min-width:160px">
+            <div class="form-actions">
+                <div class="hint" id="profileHint"></div>
+                <div class="form-actions__buttons">
+                    <button id="resetProfileBtn" type="button" class="btn btn-ghost">
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-eraser"></use></svg>
+                        <span data-i18n="static.clear">Очистить</span>
+                    </button>
+                    <button id="saveBtn" type="button" class="btn btn-primary">
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-save"></use></svg>
+                        <span data-i18n="static.saveProfile">Сохранить профиль</span>
+                    </button>
+                </div>
             </div>
         </div>
-    </div>
+    </section>
 
-    <div class="tabs" role="tablist">
-        <button type="button" class="tab active" id="tabImportBtn" data-i18n="tabs.import">Импорт</button>
-        <button type="button" class="tab" id="tabTransferBtn" data-i18n="tabs.transfer">Передача</button>
-    </div>
+    <nav class="tabs" role="tablist" aria-label="Разделы">
+        <button type="button" class="tab active" role="tab" id="tabImportBtn" data-tab="import" aria-selected="true" aria-controls="importTab">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-upload"></use></svg>
+            <span data-i18n="tabs.import">Импорт</span>
+        </button>
+        <button type="button" class="tab" role="tab" id="tabTransferBtn" data-tab="transfer" aria-selected="false" aria-controls="transferTab">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-transfer"></use></svg>
+            <span data-i18n="tabs.transfer">Передача</span>
+        </button>
+        <button type="button" class="tab" role="tab" id="tabHistoryBtn" data-tab="history" aria-selected="false" aria-controls="historyTab">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-history"></use></svg>
+            <span data-i18n="tabs.history">История</span>
+        </button>
+    </nav>
 
-    <div id="importTab">
-    <div class="card archive-drop" id="archiveDropCard">
-        <div class="row">
-            <label data-i18n="static.archives">Архивы</label>
-            <input type="file" id="fileInput" multiple accept=".zip">
-            <button id="clearBtn" data-i18n="static.clear">Очистить</button>
-        </div>
-        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Добавить ZIP-архивы перетаскиванием или выбором файлов" data-i18n-aria-label="static.dropzoneAria">
-            <span data-i18n="static.dropPrefix">Перетащите ZIP-архивы сюда или</span> <strong data-i18n="static.dropStrong">выберите файлы</strong>
-        </div>
-        <div class="row">
-            <span class="legend">
-                <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
-                <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
-                <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
-                <span id="compareInfo" class="hint"></span>
-            </span>
-        </div>
-        <div class="hint" id="analyzeHint"></div>
-    </div>
-
-    <div id="archives"></div>
-
-    <div class="card">
-        <button class="primary" id="importBtn" data-i18n="static.importBtn">Импортировать</button>
-        <div class="status-line" id="statusLine" style="margin-top:8px"></div>
-    </div>
-    </div>
-
-    <div id="transferTab" hidden>
-        <div class="card">
-            <div class="row">
-                <label data-i18n="transfer.source">Источник</label>
-                <select id="transferSourceProfile" style="min-width:180px"></select>
-                <label data-i18n="transfer.target">Получатель</label>
-                <select id="transferTargetProfile" style="min-width:180px"></select>
+    <section id="importTab" class="tab-panel" role="tabpanel" aria-labelledby="tabImportBtn">
+        <div class="card drop-card archive-drop" id="archiveDropCard">
+            <div class="drop-card__head">
+                <span class="drop-card__title">
+                    <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-upload"></use></svg>
+                    <span data-i18n="static.archives">Архивы</span>
+                </span>
+                <button id="clearBtn" type="button" class="btn btn-ghost btn-sm">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-eraser"></use></svg>
+                    <span data-i18n="static.clear">Очистить</span>
+                </button>
             </div>
-            <div class="hint" data-i18n="transfer.profileHint">Выберите сохранённые профили: откуда забрать дашборды и куда их передать.</div>
-        </div>
-        <div class="card">
-            <div class="row">
-                <label data-i18n="transfer.catalogTitle">Дашборды источника</label>
-                <input type="text" id="transferSearch" class="wide" placeholder="поиск по названию" data-i18n-placeholder="transfer.searchPlaceholder">
-                <button id="transferLoadBtn" type="button" data-i18n="transfer.reload">Обновить список</button>
+            <input type="file" id="fileInput" multiple accept=".zip" hidden>
+            <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Добавить ZIP-архивы перетаскиванием или выбором файлов" data-i18n-aria-label="static.dropzoneAria">
+                <span class="dropzone__icon" aria-hidden="true">
+                    <svg class="icon"><use href="/assets/icons.svg#i-upload"></use></svg>
+                </span>
+                <div>
+                    <span data-i18n="static.dropPrefix">Перетащите ZIP-архивы сюда или</span>
+                    <strong data-i18n="static.dropStrong">выберите файлы</strong>
+                </div>
+                <div class="dropzone__hint" data-i18n="static.dropHint">Поддерживаются архивы экспорта дашбордов Superset (.zip)</div>
             </div>
-            <div class="hint" id="transferCatalogHint"></div>
-            <div class="row" id="transferBulkRow" hidden>
-                <label class="check-inline"><input type="checkbox" id="transferSelectAll"> <span data-i18n="transfer.selectAll">Выбрать все</span></label>
-                <button id="transferAddSelected" type="button" data-i18n="transfer.addSelected">Добавить выбранные</button>
-            </div>
-            <div id="transferCatalog"></div>
-            <div class="row" id="transferMoreRow" hidden>
-                <button id="transferMoreBtn" type="button" data-i18n="transfer.more">Показать ещё</button>
-            </div>
-        </div>
-        <div class="card">
-            <div class="row" style="margin-bottom:6px">
-                <strong data-i18n="transfer.queueTitle">Очередь передачи</strong>
-                <span class="legend">
+            <div class="dropzone-meta">
+                <div class="legend">
                     <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
                     <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
                     <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
-                    <span id="transferCompareInfo" class="hint"></span>
-                </span>
+                </div>
+                <span id="compareInfo" class="hint"></span>
             </div>
-            <div id="transferQueue"></div>
+            <div class="hint" id="analyzeHint"></div>
         </div>
-        <div class="card">
-            <button class="primary" id="transferBtn" data-i18n="transfer.btn">Передать</button>
-            <div class="status-line" id="transferStatusLine" style="margin-top:8px"></div>
+        <div id="archives" class="stack"></div>
+        <div class="card action-bar">
+            <button class="btn btn-primary" id="importBtn">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-play"></use></svg>
+                <span data-i18n="static.importBtn">Импортировать</span>
+            </button>
+            <div class="status-line" id="statusLine" role="status"></div>
         </div>
-    </div>
+    </section>
 
-    <div class="card" id="logCard">
+    <section id="transferTab" class="tab-panel" role="tabpanel" aria-labelledby="tabTransferBtn" hidden>
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-transfer"></use></svg>
+                    <span data-i18n="transfer.profilesTitle">Профили передачи</span>
+                </div>
+            </div>
+            <div class="transfer-profiles">
+                <div class="field">
+                    <label for="transferSourceProfile" data-i18n="transfer.source">Источник</label>
+                    <select id="transferSourceProfile"></select>
+                </div>
+                <div class="field">
+                    <label for="transferTargetProfile" data-i18n="transfer.target">Получатель</label>
+                    <select id="transferTargetProfile"></select>
+                </div>
+                <div class="field-hint" data-i18n="transfer.profileHint">Выберите сохранённые профили: откуда забрать дашборды и куда их передать.</div>
+            </div>
+        </div>
+        <div class="transfer-columns">
+            <div class="card catalog-card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">
+                            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-database"></use></svg>
+                            <span data-i18n="transfer.catalogTitle">Дашборды источника</span>
+                        </div>
+                        <div class="hint" id="transferCatalogHint"></div>
+                    </div>
+                </div>
+                <div class="catalog-toolbar">
+                    <div class="search-field">
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-search"></use></svg>
+                        <input type="text" id="transferSearch" placeholder="поиск по названию" data-i18n-placeholder="transfer.searchPlaceholder" aria-label="поиск по названию" data-i18n-aria-label="transfer.searchPlaceholder">
+                    </div>
+                    <button id="transferLoadBtn" type="button" class="btn btn-sm">
+                        <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-refresh"></use></svg>
+                        <span data-i18n="transfer.reload">Обновить список</span>
+                    </button>
+                </div>
+                <div class="catalog-bulk" id="transferBulkRow" hidden>
+                    <label class="check-inline"><input type="checkbox" id="transferSelectAll"> <span data-i18n="transfer.selectAll">Выбрать все</span></label>
+                    <button id="transferAddSelected" type="button" class="btn btn-sm" data-i18n="transfer.addSelected">Добавить выбранные</button>
+                </div>
+                <div id="transferCatalog"></div>
+                <div class="more-row" id="transferMoreRow" hidden>
+                    <button id="transferMoreBtn" type="button" class="btn btn-ghost btn-sm" data-i18n="transfer.more">Показать ещё</button>
+                </div>
+            </div>
+            <div class="card queue-card">
+                <div class="card-header">
+                    <div>
+                        <div class="card-title">
+                            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-upload"></use></svg>
+                            <span data-i18n="transfer.queueTitle">Очередь передачи</span>
+                        </div>
+                    </div>
+                    <div class="legend">
+                        <span><i class="dot dot-NEW"></i> <span data-i18n="status.NEW.label">новый</span></span>
+                        <span><i class="dot dot-SAME"></i> <span data-i18n="status.SAME.label">совпадает</span></span>
+                        <span><i class="dot dot-CHANGED"></i> <span data-i18n="status.CHANGED.label">изменится</span></span>
+                        <span id="transferCompareInfo" class="hint"></span>
+                    </div>
+                </div>
+                <div id="transferQueue" class="stack"></div>
+            </div>
+        </div>
+        <div class="card action-bar">
+            <button class="btn btn-primary" id="transferBtn">
+                <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-play"></use></svg>
+                <span data-i18n="transfer.btn">Передать</span>
+            </button>
+            <div class="status-line" id="transferStatusLine" role="status"></div>
+        </div>
+    </section>
+
+    <section id="historyTab" class="tab-panel" role="tabpanel" aria-labelledby="tabHistoryBtn" hidden>
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title">
+                    <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-history"></use></svg>
+                    <span data-i18n="history.title">История задач</span>
+                </div>
+                <button id="historyRefreshBtn" type="button" class="btn btn-sm">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-refresh"></use></svg>
+                    <span data-i18n="history.refresh">Обновить</span>
+                </button>
+            </div>
+            <div class="table-wrap">
+                <table class="hist" id="histTable">
+                    <thead>
+                    <tr>
+                        <th data-i18n="history.headers.time">Время</th>
+                        <th data-i18n="history.headers.status">Статус</th>
+                        <th data-i18n="history.headers.target">Объект</th>
+                        <th data-i18n="history.headers.archive">Архив</th>
+                        <th data-i18n="history.headers.type">Тип</th>
+                        <th data-i18n="history.headers.baseUrl">base URL</th>
+                        <th data-i18n="history.headers.actions">Действия</th>
+                    </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="card" id="logCard" aria-label="Лог">
         <div class="log-head">
-            <div class="log-title" id="logTitle" data-i18n="log.titleCurrent">Лог: текущий импорт</div>
+            <div class="log-title">
+                <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-history"></use></svg>
+                <span id="logTitle" data-i18n="log.titleCurrent">Лог: текущий импорт</span>
+            </div>
             <div class="log-actions">
-                <button id="logLiveBtn" hidden data-i18n="log.liveBtn">К текущему импорту</button>
-                <button id="logBottomBtn" title="Прокрутить в конец" data-i18n="log.bottom" data-i18n-title="log.bottomTitle">Вниз</button>
-                <label title="Автоматически прокручивать лог вниз, когда вы в конце" data-i18n-title="log.followTitle"><input type="checkbox" id="logFollow" checked> <span data-i18n="log.follow">Автопрокрутка</span></label>
-                <button id="logCopyBtn" data-i18n="log.copy">Копировать</button>
-                <button id="logDownloadBtn" data-i18n="log.download">Скачать</button>
-                <button id="logExpandBtn" data-i18n="log.expand">Развернуть</button>
+                <button id="logLiveBtn" type="button" class="btn btn-ghost btn-sm" hidden>
+                    <span class="btn-label" data-i18n="log.liveBtn">К текущему импорту</span>
+                </button>
+                <label title="Автоматически прокручивать лог вниз, когда вы в конце" data-i18n-title="log.followTitle">
+                    <input type="checkbox" id="logFollow" checked>
+                    <span data-i18n="log.follow">Автопрокрутка</span>
+                </label>
+                <button id="logBottomBtn" type="button" class="btn btn-ghost btn-sm btn-icon" title="Прокрутить в конец" aria-label="Прокрутить в конец" data-i18n-title="log.bottomTitle" data-i18n-aria-label="log.bottomTitle">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-arrow-down"></use></svg>
+                </button>
+                <button id="logCopyBtn" type="button" class="btn btn-ghost btn-sm">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-copy"></use></svg>
+                    <span class="btn-label" data-i18n="log.copy">Копировать</span>
+                </button>
+                <button id="logDownloadBtn" type="button" class="btn btn-ghost btn-sm">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-download"></use></svg>
+                    <span class="btn-label" data-i18n="log.download">Скачать</span>
+                </button>
+                <button id="logExpandBtn" type="button" class="btn btn-ghost btn-sm">
+                    <svg class="icon icon-sm" aria-hidden="true"><use href="/assets/icons.svg#i-expand"></use></svg>
+                    <span class="btn-label" data-i18n="log.expand">Развернуть</span>
+                </button>
             </div>
         </div>
         <div id="log"></div>
-    </div>
+    </section>
+</main>
 
-    <div class="card">
-        <div class="hint" style="margin-bottom:6px" data-i18n="history.heading">История:</div>
-        <table class="hist" id="histTable">
-            <thead><tr><th data-i18n="history.headers.time">Время</th><th data-i18n="history.headers.status">Статус</th><th data-i18n="history.headers.target">Объект</th><th data-i18n="history.headers.archive">Архив</th><th data-i18n="history.headers.type">Тип</th><th data-i18n="history.headers.baseUrl">base URL</th><th data-i18n="history.headers.actions">Действия</th></tr></thead>
-            <tbody></tbody>
-        </table>
-    </div>
-</div>
 <div id="histMenu" class="menu" role="menu" hidden>
     <button data-action="log" role="menuitem" data-i18n="history.menu.log">Открыть лог</button>
     <button data-action="retry" role="menuitem" data-i18n="history.menu.retry">Повторить</button>
@@ -290,2722 +306,34 @@
     <button data-action="downloadSource" role="menuitem" data-i18n="history.menu.downloadSource">Скачать оригинал</button>
     <button data-action="reuse" role="menuitem" data-i18n="history.menu.reuse">Настроить заново</button>
 </div>
-<div id="changelogModal" class="modal-backdrop" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="changelogTitle">
-        <div class="modal-head">
-            <div>
-                <div class="modal-title" id="changelogTitle" data-i18n="changelog.title">Что изменилось</div>
-                <div class="hint" id="changelogSub"></div>
-            </div>
-            <button type="button" id="changelogClose" class="mini" aria-label="Закрыть" data-i18n-aria-label="changelog.close">✕</button>
-        </div>
-        <div id="changelogBody" class="modal-body"></div>
-        <div class="changelog-footer">
-            <a href="https://github.com/Kekbaber/superset-importer" target="_blank" rel="noopener" data-i18n="changelog.github">Исходный код и релизы на GitHub</a>
-        </div>
+
+<dialog id="confirmDialog" class="dialog" aria-labelledby="confirmTitle">
+    <div class="dialog__header">
+        <div class="dialog__title" id="confirmTitle" data-role="confirmTitle"></div>
     </div>
-</div>
-
-<script>
-    const t = (key, params) => SII18n.t(key, params);
-
-    SII18n.registerMessages('ru', {
-        'static.profile': 'Профиль',
-        'static.delete': 'Удалить',
-        'static.name': 'Имя',
-        'static.namePlaceholder': 'имя профиля',
-        'static.saveProfile': 'Сохранить профиль',
-        'static.clear': 'Очистить',
-        'static.baseUrl': 'base URL',
-        'static.login': 'Логин',
-        'static.password': 'Пароль',
-        'static.archives': 'Архивы',
-        'static.dropPrefix': 'Перетащите ZIP-архивы сюда или',
-        'static.dropStrong': 'выберите файлы',
-        'static.dropzoneAria': 'Добавить ZIP-архивы перетаскиванием или выбором файлов',
-        'static.changelogBtn': 'Что изменилось',
-        'static.logoutBtn': 'Выйти',
-        'static.importBtn': 'Импортировать',
-
-        'tabs.import': 'Импорт',
-        'tabs.transfer': 'Передача',
-        'transfer.source': 'Источник',
-        'transfer.target': 'Получатель',
-        'transfer.profileHint': 'Выберите сохранённые профили: откуда забрать дашборды и куда их передать.',
-        'transfer.profilePlaceholder': '— выберите профиль —',
-        'transfer.catalogTitle': 'Дашборды источника',
-        'transfer.searchPlaceholder': 'поиск по названию',
-        'transfer.reload': 'Обновить список',
-        'transfer.more': 'Показать ещё',
-        'transfer.queueTitle': 'Очередь передачи',
-        'transfer.btn': 'Передать',
-        'transfer.needSource': 'Выберите профиль-источник, чтобы увидеть его дашборды.',
-        'transfer.loading': 'Загрузка списка дашбордов...',
-        'transfer.found': 'Найдено дашбордов: {total}',
-        'transfer.notFound': 'Дашборды не найдены.',
-        'transfer.add': 'Добавить',
-        'transfer.added': 'В очереди',
-        'transfer.selectAll': 'Выбрать все',
-        'transfer.addSelected': 'Добавить выбранные',
-        'transfer.queueEmpty': 'Очередь пуста — добавьте дашборды из списка источника.',
-        'transfer.exporting': 'Выгрузка архива с источника...',
-        'transfer.exportError': 'Ошибка выгрузки',
-        'transfer.retry': 'Повторить выгрузку',
-        'transfer.refreshSourceTitle': 'Обновить с источника (перекачать архив и сбросить настройки)',
-        'transfer.sourceChangeConfirm': 'Сменить источник? Добавленные в очередь дашборды и их настройки будут очищены.',
-        'transfer.needTarget': 'Выберите профиль-получатель.',
-        'transfer.noReady': 'В очереди нет готовых к передаче дашбордов.',
-        'transfer.confirm': 'Передать дашбордов: {count} в профиль «{target}»? Существующие сущности будут перезаписаны.',
-
-        'log.transferCatalogError': 'Ошибка загрузки дашбордов источника: {error}',
-        'log.transferExportError': 'Не удалось выгрузить дашборд «{name}»: {error}',
-        'log.transferWaitExport': 'Дождитесь завершения выгрузки архивов с источника',
-
-        'header.langSwitchToEn': 'Переключить на English',
-        'header.langSwitchToRu': 'Переключить на русский',
-
-        'theme.modeLight': 'светлая',
-        'theme.modeDark': 'тёмная',
-        'theme.titleLight': 'Тема: светлая — переключить на тёмную',
-        'theme.titleDark': 'Тема: тёмная — переключить на системную',
-        'theme.titleSystem': 'Тема: системная (сейчас {resolved}) — переключить на светлую',
-
-        'profile.placeholder': '— выберите —',
-        'profile.passwordSavedPlaceholder': 'сохранён — оставьте пустым',
-        'profile.passwordPlaceholder': 'пароль',
-        'profile.collapse': 'Свернуть ▴',
-        'profile.edit': 'Изменить ▾',
-        'profile.summaryExisting': 'Профиль «{name}»',
-        'profile.summaryNew': 'Новый профиль «{name}»',
-        'profile.summaryNone': 'Профиль не выбран — нажмите «Изменить», чтобы заполнить данные',
-        'profile.summaryDirtySuffix': ' · есть несохранённые изменения',
-        'profile.hintDirty': 'Редактируется профиль «{name}» — изменённые данные не сохранены, нажмите «Сохранить профиль»',
-        'profile.hintLoaded': 'Редактируется профиль «{name}»: измените имя, чтобы переименовать, или нажмите «Очистить», чтобы создать новый',
-        'profile.hintNew': 'Новый профиль — заполните поля и нажмите «Сохранить профиль»',
-        'profile.deleteConfirm': "Удалить профиль '{name}'?",
-
-        'archive.waitAnalyzing': 'Дождитесь завершения анализа текущих архивов',
-        'archive.needZip': 'Нужны файлы .zip',
-        'archive.analyzing': 'Анализ архивов...',
-        'archive.untitled': '(без названия)',
-        'archive.chartsCount': 'чартов: {count}',
-        'archive.dbPrefix': 'БД',
-        'archive.removeDb': 'не трогать БД (sparse)',
-        'archive.removeDbOverrideTitle': 'При выбранной подмене БД импорт всегда идёт в sparse-режиме',
-        'archive.remapDb': 'привязать датасеты к БД цели',
-        'archive.remapDbTitle': 'Если датасет с таким UUID уже есть на сервере в другой БД — привязать его к БД, catalog и schema целевого сервера',
-        'archive.noEntities': 'В архиве нет выбранных типов сущностей',
-        'archive.fileMeta': '{size} КБ · metadata type: {type}',
-        'archive.endpointLabel': 'Эндпоинт:',
-
-        'endpoint.assets.label': 'Assets (полная перезапись)',
-        'endpoint.assets.hint': 'Полная перезапись: выбранные дашборды, чарты, датасеты (и БД, если не включено «не трогать БД»).',
-        'endpoint.dashboard.label': 'Только дашборды',
-        'endpoint.dashboard.hint': 'Обновляет только дашборды (/dashboard/import/); существующие чарты и датасеты не перезаписываются, отсутствующие создаются из архива.',
-        'endpoint.dashboard_only.label': 'Только дашборд (layout)',
-        'endpoint.dashboard_only.hint': 'Обновляет только сам дашборд (layout, метаданные, фильтры). Существующие на сервере чарты и датасеты переиспользуются по UUID; удалённые с дашборда чарты отвязываются.',
-        'endpoint.chart.label': 'Только чарты',
-        'endpoint.chart.hint': 'Обновляет только чарты; датасеты и БД не перезаписываются (включаются только как зависимости).',
-        'endpoint.dataset.label': 'Только датасеты',
-        'endpoint.dataset.hint': 'Обновляет только датасеты (опции sync_columns / sync_metrics); БД не перезаписывается.',
-        'endpoint.database.label': 'Только БД',
-        'endpoint.database.hint': 'Обновляет только подключения БД из архива.',
-
-        'group.dashboards': 'Дашборды',
-        'group.charts': 'Чарты',
-        'group.datasets': 'Датасеты',
-        'group.databases': 'Базы данных',
-
-        'status.NEW.title': 'Новый — будет создан',
-        'status.SAME.title': 'Совпадает с сервером',
-        'status.CHANGED.title': 'Изменится — будет перезаписан',
-        'status.NEW.label': 'новый',
-        'status.SAME.label': 'совпадает',
-        'status.CHANGED.label': 'изменится',
-
-        'jobStatus.DONE': 'Готово',
-        'jobStatus.ERROR': 'Ошибка',
-        'jobStatus.RUNNING': 'Выполняется',
-        'jobStatus.QUEUED': 'В очереди',
-        'jobStatus.INTERRUPTED': 'Прервано',
-
-        'compare.needCredentials': 'укажите base URL, логин и пароль (или выберите профиль) — статусы появятся автоматически',
-        'compare.loading': 'сравнение с сервером...',
-        'compare.counts': 'новых {newCount}, совпадает {sameCount}, изменится {changedCount}',
-
-        'dbmap.asInArchive': 'как в архиве (по UUID из архива)',
-        'dbmap.missingOption': '{uuid} (нет в списке)',
-        'dbmap.archiveDb': 'БД из архива',
-        'dbmap.targetTitle': 'Выберите существующую БД на целевом Superset',
-        'dbmap.catalogPlaceholder': 'catalog (по умолчанию целевой БД)',
-        'dbmap.schemaPlaceholder': 'schema (по умолчанию целевой БД)',
-        'dbmap.emptyList': 'Список БД цели пуст — проверьте права пользователя Superset.',
-        'dbmap.listAfterCredentials': 'Список БД цели загрузится после указания профиля/логина и пароля.',
-        'dbmap.title': 'БД датасетов на целевом сервере',
-        'dbmap.refresh': 'Обновить список БД',
-        'dbmap.hint': 'Подмена привязывает датасеты к выбранной существующей БД цели без импорта БД из архива (sparse). Пусто — оставить UUID из архива. Catalog/schema необязательны: для нового датасета пустые значения означают значения по умолчанию целевой БД, для существующего — текущие значения на сервере. Значения из архива при смене БД не переносятся.',
-
-        'import.overrideConfirm': 'Внимание: выбрана подмена БД для датасетов ({list}).\nДатасеты будут привязаны к выбранным существующим БД цели, БД из архива не импортируются (sparse).\nПродолжить?',
-        'import.confirm': 'Импортировать архивов: {count} на {target}? Существующие сущности будут перезаписаны.',
-        'import.queuing': 'Постановка в очередь...',
-        'import.inQueue': 'В очереди: {count} задач(и)',
-        'import.finishedCount': 'Завершено {done} из {total}',
-
-        'log.titleCurrent': 'Лог: текущий импорт',
-        'log.liveBtn': 'К текущему импорту',
-        'log.bottom': 'Вниз',
-        'log.bottomTitle': 'Прокрутить в конец',
-        'log.follow': 'Автопрокрутка',
-        'log.followTitle': 'Автоматически прокручивать лог вниз, когда вы в конце',
-        'log.copy': 'Копировать',
-        'log.copied': 'Скопировано',
-        'log.copyFailed': 'Не удалось',
-        'log.download': 'Скачать',
-        'log.expand': 'Развернуть',
-        'log.collapse': 'Свернуть',
-        'log.jobLoading': 'Лог задачи {id} (загрузка…)',
-        'log.jobTitle': 'Лог задачи {id} ({status})',
-        'log.jobLogLoadError': 'Не удалось загрузить лог: {error}',
-
-        'log.profileReset': 'Форма профиля очищена — можно создать новый профиль',
-        'log.profileSaveError': 'Ошибка сохранения профиля: {error}',
-        'log.profileNameRequired': 'Укажите имя профиля',
-        'log.profileBaseUrlRequired': 'Укажите base URL',
-        'log.profileLoginRequired': 'Укажите логин',
-        'log.profileExistsEdit': "Профиль с именем '{name}' уже существует — выберите его в списке для редактирования или укажите другое имя",
-        'log.profilePasswordRequired': 'Для нового профиля укажите пароль',
-        'log.profileExistsRename': "Профиль с именем '{name}' уже существует — укажите другое имя",
-        'log.profileRenamed': "Профиль '{oldName}' переименован в '{newName}'",
-        'log.profileUpdated': "Профиль '{name}' обновлён",
-        'log.profileCreated': "Профиль '{name}' создан",
-        'log.profileDeleted': "Профиль '{name}' удалён",
-        'log.skippedNonZip': 'Пропущены не-ZIP файлы: {files}',
-        'log.analyzeError': 'Ошибка анализа: {error}',
-        'log.analyzedCount': 'Проанализировано архивов: {count}',
-        'log.requestError': 'Ошибка запроса: {error}',
-        'log.targetDbsLoadError': 'Не удалось загрузить список БД цели: {error}',
-        'log.targetDbsRequestError': 'Ошибка загрузки списка БД цели: {error}',
-        'log.compareError': 'Ошибка сравнения: {error}',
-        'log.compareRequestError': 'Ошибка запроса сравнения: {error}',
-        'log.noArchives': 'Не выбрано ни одного архива',
-        'log.importError': 'Ошибка: {error}',
-        'log.jobDone': '✅ {name} — {status}',
-        'log.jobFailed': '❌ {name} — {status}{error}',
-        'log.downloadError': 'Ошибка скачивания: {error}',
-        'log.reuseError': 'Ошибка возврата архива: {error}',
-        'log.archiveReused': 'Архив «{name}» добавлен из истории — выберите параметры и импортируйте',
-        'log.retryError': 'Ошибка повтора: {error}',
-        'log.jobRetried': 'Задача повторена, новый id: {id}',
-
-        'history.heading': 'История:',
-        'history.headers.time': 'Время',
-        'history.headers.status': 'Статус',
-        'history.headers.target': 'Объект',
-        'history.headers.archive': 'Архив',
-        'history.headers.type': 'Тип',
-        'history.headers.baseUrl': 'base URL',
-        'history.headers.actions': 'Действия',
-        'history.actions': 'Действия',
-        'history.menu.log': 'Открыть лог',
-        'history.menu.retry': 'Повторить',
-        'history.menu.download': 'Скачать отправленный ZIP',
-        'history.menu.downloadSource': 'Скачать оригинал',
-        'history.menu.reuse': 'Настроить заново',
-        'history.menu.retryActive': 'Задача ещё выполняется',
-        'history.menu.archiveRemoved': 'Архив задачи удалён',
-        'history.menu.sourceMissing': 'Оригинал архива не сохранён или удалён',
-        'history.jobStatus': 'Задача {id} — {status}',
-
-        'changelog.title': 'Что изменилось',
-        'changelog.currentVersion': 'Текущая версия: v{version}',
-        'changelog.loading': 'загрузка...',
-        'changelog.loadError': 'Не удалось загрузить список изменений: {error}',
-        'changelog.error': 'Ошибка загрузки: {error}',
-        'changelog.empty': 'История изменений пока пуста.',
-        'changelog.currentBadge': 'текущая',
-        'changelog.unreleasedBadge': 'в разработке',
-        'changelog.type.added': 'Добавлено',
-        'changelog.type.changed': 'Изменено',
-        'changelog.type.fixed': 'Исправлено',
-        'changelog.type.security': 'Безопасность',
-        'changelog.type.removed': 'Удалено',
-        'changelog.type.other': 'Изменение',
-        'changelog.close': 'Закрыть',
-        'changelog.github': 'Исходный код и релизы на GitHub'
-    });
-
-    SII18n.registerMessages('en', {
-        'static.profile': 'Profile',
-        'static.delete': 'Delete',
-        'static.name': 'Name',
-        'static.namePlaceholder': 'profile name',
-        'static.saveProfile': 'Save profile',
-        'static.clear': 'Clear',
-        'static.baseUrl': 'base URL',
-        'static.login': 'Login',
-        'static.password': 'Password',
-        'static.archives': 'Archives',
-        'static.dropPrefix': 'Drag ZIP archives here or',
-        'static.dropStrong': 'choose files',
-        'static.dropzoneAria': 'Add ZIP archives by dragging or selecting files',
-        'static.changelogBtn': "What's changed",
-        'static.logoutBtn': 'Log out',
-        'static.importBtn': 'Import',
-
-        'tabs.import': 'Import',
-        'tabs.transfer': 'Transfer',
-        'transfer.source': 'Source',
-        'transfer.target': 'Target',
-        'transfer.profileHint': 'Pick saved profiles: where to pull dashboards from and where to transfer them.',
-        'transfer.profilePlaceholder': '— select a profile —',
-        'transfer.catalogTitle': 'Source dashboards',
-        'transfer.searchPlaceholder': 'search by title',
-        'transfer.reload': 'Reload list',
-        'transfer.more': 'Show more',
-        'transfer.queueTitle': 'Transfer queue',
-        'transfer.btn': 'Transfer',
-        'transfer.needSource': 'Select a source profile to see its dashboards.',
-        'transfer.loading': 'Loading dashboards...',
-        'transfer.found': 'Dashboards found: {total}',
-        'transfer.notFound': 'No dashboards found.',
-        'transfer.add': 'Add',
-        'transfer.added': 'Queued',
-        'transfer.selectAll': 'Select all',
-        'transfer.addSelected': 'Add selected',
-        'transfer.queueEmpty': 'The queue is empty — add dashboards from the source list.',
-        'transfer.exporting': 'Exporting archive from the source...',
-        'transfer.exportError': 'Export failed',
-        'transfer.retry': 'Retry export',
-        'transfer.refreshSourceTitle': 'Refresh from source (re-download archive and reset settings)',
-        'transfer.sourceChangeConfirm': 'Change the source? Queued dashboards and their settings will be cleared.',
-        'transfer.needTarget': 'Select a target profile.',
-        'transfer.noReady': 'There are no dashboards ready to transfer in the queue.',
-        'transfer.confirm': 'Transfer {count} dashboard(s) to profile "{target}"? Existing entities will be overwritten.',
-
-        'log.transferCatalogError': 'Failed to load source dashboards: {error}',
-        'log.transferExportError': 'Failed to export dashboard "{name}": {error}',
-        'log.transferWaitExport': 'Wait until archives are exported from the source',
-
-        'header.langSwitchToEn': 'Switch to English',
-        'header.langSwitchToRu': 'Switch to Russian',
-
-        'theme.modeLight': 'light',
-        'theme.modeDark': 'dark',
-        'theme.titleLight': 'Theme: light — switch to dark',
-        'theme.titleDark': 'Theme: dark — switch to system',
-        'theme.titleSystem': 'Theme: system (currently {resolved}) — switch to light',
-
-        'profile.placeholder': '— select —',
-        'profile.passwordSavedPlaceholder': 'saved — leave blank',
-        'profile.passwordPlaceholder': 'password',
-        'profile.collapse': 'Collapse ▴',
-        'profile.edit': 'Edit ▾',
-        'profile.summaryExisting': 'Profile "{name}"',
-        'profile.summaryNew': 'New profile "{name}"',
-        'profile.summaryNone': 'No profile selected — click "Edit" to fill in the details',
-        'profile.summaryDirtySuffix': ' · unsaved changes',
-        'profile.hintDirty': 'Editing profile "{name}" — changes are not saved, click "Save profile"',
-        'profile.hintLoaded': 'Editing profile "{name}": change the name to rename it, or click "Clear" to create a new one',
-        'profile.hintNew': 'New profile — fill in the fields and click "Save profile"',
-        'profile.deleteConfirm': "Delete profile '{name}'?",
-
-        'archive.waitAnalyzing': 'Wait for the current archive analysis to finish',
-        'archive.needZip': '.zip files are required',
-        'archive.analyzing': 'Analyzing archives...',
-        'archive.untitled': '(untitled)',
-        'archive.chartsCount': 'charts: {count}',
-        'archive.dbPrefix': 'DB',
-        'archive.removeDb': "don't touch databases (sparse)",
-        'archive.removeDbOverrideTitle': 'When a DB override is selected, import always runs in sparse mode',
-        'archive.remapDb': 'bind datasets to target DB',
-        'archive.remapDbTitle': 'If a dataset with this UUID already exists on the server in another database — bind it to the target server database, catalog, and schema',
-        'archive.noEntities': 'No selected entity types in the archive',
-        'archive.fileMeta': '{size} KB · metadata type: {type}',
-        'archive.endpointLabel': 'Endpoint:',
-
-        'endpoint.assets.label': 'Assets (full overwrite)',
-        'endpoint.assets.hint': 'Full overwrite: selected dashboards, charts, datasets (and databases unless "don\'t touch databases" is enabled).',
-        'endpoint.dashboard.label': 'Dashboards only',
-        'endpoint.dashboard.hint': 'Updates only dashboards (/dashboard/import/); existing charts and datasets are not overwritten, missing ones are created from the archive.',
-        'endpoint.dashboard_only.label': 'Dashboard only (layout)',
-        'endpoint.dashboard_only.hint': 'Updates only the dashboard itself (layout, metadata, filters). Existing charts and datasets on the server are reused by UUID; charts removed from the dashboard are unlinked.',
-        'endpoint.chart.label': 'Charts only',
-        'endpoint.chart.hint': 'Updates only charts; datasets and databases are not overwritten (included only as dependencies).',
-        'endpoint.dataset.label': 'Datasets only',
-        'endpoint.dataset.hint': 'Updates only datasets (sync_columns / sync_metrics options); databases are not overwritten.',
-        'endpoint.database.label': 'Databases only',
-        'endpoint.database.hint': 'Updates only database connections from the archive.',
-
-        'group.dashboards': 'Dashboards',
-        'group.charts': 'Charts',
-        'group.datasets': 'Datasets',
-        'group.databases': 'Databases',
-
-        'status.NEW.title': 'New — will be created',
-        'status.SAME.title': 'Matches the server',
-        'status.CHANGED.title': 'Will change — will be overwritten',
-        'status.NEW.label': 'new',
-        'status.SAME.label': 'same',
-        'status.CHANGED.label': 'will change',
-
-        'jobStatus.DONE': 'Done',
-        'jobStatus.ERROR': 'Error',
-        'jobStatus.RUNNING': 'Running',
-        'jobStatus.QUEUED': 'Queued',
-        'jobStatus.INTERRUPTED': 'Interrupted',
-
-        'compare.needCredentials': 'specify base URL, login, and password (or select a profile) — statuses will appear automatically',
-        'compare.loading': 'comparing with server...',
-        'compare.counts': 'new: {newCount}, same: {sameCount}, changed: {changedCount}',
-
-        'dbmap.asInArchive': 'as in archive (by UUID from archive)',
-        'dbmap.missingOption': '{uuid} (not in list)',
-        'dbmap.archiveDb': 'Archive database',
-        'dbmap.targetTitle': 'Select an existing database on the target Superset',
-        'dbmap.catalogPlaceholder': 'catalog (target DB default)',
-        'dbmap.schemaPlaceholder': 'schema (target DB default)',
-        'dbmap.emptyList': 'Target database list is empty — check the Superset user permissions.',
-        'dbmap.listAfterCredentials': 'Target database list will load after specifying a profile/login and password.',
-        'dbmap.title': 'Dataset databases on the target server',
-        'dbmap.refresh': 'Refresh database list',
-        'dbmap.hint': 'Override binds datasets to the selected existing target database without importing databases from the archive (sparse). Leave empty to keep the UUID from the archive. Catalog/schema are optional: for a new dataset empty means the target database defaults, for an existing dataset it keeps the current server values. Archive values are not carried over when the database changes.',
-
-        'import.overrideConfirm': 'Warning: database override is selected for datasets ({list}).\nDatasets will be bound to the selected existing target databases; databases from the archive will not be imported (sparse).\nContinue?',
-        'import.confirm': 'Import {count} archive(s) to {target}? Existing entities will be overwritten.',
-        'import.queuing': 'Queuing...',
-        'import.inQueue': 'Queued: {count} job(s)',
-        'import.finishedCount': 'Completed {done} of {total}',
-
-        'log.titleCurrent': 'Log: current import',
-        'log.liveBtn': 'Back to current import',
-        'log.bottom': 'Bottom',
-        'log.bottomTitle': 'Scroll to the end',
-        'log.follow': 'Auto-scroll',
-        'log.followTitle': 'Automatically scroll the log down when you are at the bottom',
-        'log.copy': 'Copy',
-        'log.copied': 'Copied',
-        'log.copyFailed': 'Failed',
-        'log.download': 'Download',
-        'log.expand': 'Expand',
-        'log.collapse': 'Collapse',
-        'log.jobLoading': 'Log of job {id} (loading…)',
-        'log.jobTitle': 'Log of job {id} ({status})',
-        'log.jobLogLoadError': 'Failed to load log: {error}',
-
-        'log.profileReset': 'Profile form cleared — you can create a new profile',
-        'log.profileSaveError': 'Failed to save profile: {error}',
-        'log.profileNameRequired': 'Enter a profile name',
-        'log.profileBaseUrlRequired': 'Enter a base URL',
-        'log.profileLoginRequired': 'Enter a username',
-        'log.profileExistsEdit': "A profile named '{name}' already exists — select it from the list to edit it or choose another name",
-        'log.profilePasswordRequired': 'Enter a password for the new profile',
-        'log.profileExistsRename': "A profile named '{name}' already exists — choose another name",
-        'log.profileRenamed': "Profile '{oldName}' renamed to '{newName}'",
-        'log.profileUpdated': "Profile '{name}' updated",
-        'log.profileCreated': "Profile '{name}' created",
-        'log.profileDeleted': "Profile '{name}' deleted",
-        'log.skippedNonZip': 'Skipped non-ZIP files: {files}',
-        'log.analyzeError': 'Analysis failed: {error}',
-        'log.analyzedCount': 'Archives analyzed: {count}',
-        'log.requestError': 'Request failed: {error}',
-        'log.targetDbsLoadError': 'Failed to load target databases: {error}',
-        'log.targetDbsRequestError': 'Error loading target databases: {error}',
-        'log.compareError': 'Comparison failed: {error}',
-        'log.compareRequestError': 'Comparison request failed: {error}',
-        'log.noArchives': 'No archives selected',
-        'log.importError': 'Error: {error}',
-        'log.jobDone': '✅ {name} — {status}',
-        'log.jobFailed': '❌ {name} — {status}{error}',
-        'log.downloadError': 'Download failed: {error}',
-        'log.reuseError': 'Failed to restore archive: {error}',
-        'log.archiveReused': 'Archive "{name}" added from history — choose options and import',
-        'log.retryError': 'Retry failed: {error}',
-        'log.jobRetried': 'Job retried, new id: {id}',
-
-        'history.heading': 'History:',
-        'history.headers.time': 'Time',
-        'history.headers.status': 'Status',
-        'history.headers.target': 'Target',
-        'history.headers.archive': 'Archive',
-        'history.headers.type': 'Type',
-        'history.headers.baseUrl': 'base URL',
-        'history.headers.actions': 'Actions',
-        'history.actions': 'Actions',
-        'history.menu.log': 'Open log',
-        'history.menu.retry': 'Retry',
-        'history.menu.download': 'Download sent ZIP',
-        'history.menu.downloadSource': 'Download original',
-        'history.menu.reuse': 'Configure again',
-        'history.menu.retryActive': 'Job is still running',
-        'history.menu.archiveRemoved': 'Job archive was deleted',
-        'history.menu.sourceMissing': 'Original archive was not saved or was deleted',
-        'history.jobStatus': 'Job {id} — {status}',
-
-        'changelog.title': "What's changed",
-        'changelog.currentVersion': 'Current version: v{version}',
-        'changelog.loading': 'loading...',
-        'changelog.loadError': 'Failed to load changelog: {error}',
-        'changelog.error': 'Load error: {error}',
-        'changelog.empty': 'Changelog is empty.',
-        'changelog.currentBadge': 'current',
-        'changelog.unreleasedBadge': 'in development',
-        'changelog.type.added': 'Added',
-        'changelog.type.changed': 'Changed',
-        'changelog.type.fixed': 'Fixed',
-        'changelog.type.security': 'Security',
-        'changelog.type.removed': 'Removed',
-        'changelog.type.other': 'Change',
-        'changelog.close': 'Close',
-        'changelog.github': 'Source code and releases on GitHub'
-    });
-
-    const $ = id => document.getElementById(id);
-    let archives = [];
-    let activeProfile = '';
-    let loadedProfile = '';
-    let profilesCache = [];
-    let profileExpanded = true;
-    let profileTogglePref = null;
-    try { profileTogglePref = localStorage.getItem('supersetImporter.profileExpanded'); } catch (e) { /* ignore */ }
-    let uploading = false;
-    let logLines = [];
-    let liveLogLines = [];
-    let logView = 'live';
-    let logTitleKey = 'log.titleCurrent';
-    let logTitleParams = null;
-    let logFileName = 'superset-importer.log';
-    let logLoading = false;
-    let logCopyState = null;
-    let logCopyTimer = null;
-    let histMenuJob = null;
-    let histMenuBtn = null;
-    let transferItems = [];
-    let transferExportQueue = [];
-    let transferExportActive = 0;
-    let transferSource = '';
-    let transferTarget = '';
-    let transferCatalog = [];
-    let transferCatalogPage = 0;
-    let transferCatalogTotal = 0;
-    let transferCatalogSeq = 0;
-    let transferCatalogTimer = null;
-    let transferCatalogSelected = new Set();
-    let transferCatalogHint = null;
-    let activeTab = 'import';
-    let appVersion = '';
-    let changelogCache = null;
-    let changelogLoading = false;
-    let changelogError = null;
-    let historyJobs = [];
-    let passwordPlaceholderKey = null;
-    let analyzeHintKey = null;
-
-    function epLabel(key) {
-        const k = 'endpoint.' + key + '.label';
-        const value = t(k);
-        return value === k ? key : value;
-    }
-    function epHint(key) {
-        const k = 'endpoint.' + key + '.hint';
-        const value = t(k);
-        return value === k ? '' : value;
-    }
-    function groupLabel(kind) {
-        const k = 'group.' + kind;
-        const value = t(k);
-        return value === k ? kind : value;
-    }
-    function entityStatusTitle(st) {
-        if (!st) return '';
-        const k = 'status.' + st + '.title';
-        const value = t(k);
-        return value === k ? '' : value;
-    }
-    function entityStatusLabel(st) {
-        if (!st) return '';
-        const k = 'status.' + st + '.label';
-        const value = t(k);
-        return value === k ? st : value;
-    }
-    function jobStatusLabel(status) {
-        if (!status) return '';
-        const k = 'jobStatus.' + status;
-        const value = t(k);
-        return value === k ? String(status) : value;
-    }
-    const ENDPOINT_KEYS = ['assets', 'dashboard', 'dashboard_only', 'chart', 'dataset', 'database'];
-    const KIND_SINGULAR = {
-        dashboards: 'dashboard',
-        charts: 'chart',
-        datasets: 'dataset',
-        databases: 'database'
-    };
-
-    function csrfToken() {
-        const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-        return m ? decodeURIComponent(m[1]) : '';
-    }
-    function authHeaders() {
-        return { 'X-XSRF-TOKEN': csrfToken() };
-    }
-    async function api(url, opts = {}) {
-        opts.headers = Object.assign({}, opts.headers, authHeaders());
-        const res = await fetch(url, opts);
-        const ct = res.headers.get('content-type') || '';
-        if (res.status === 401 || res.redirected
-            || (url.startsWith('/api/') && ct.includes('text/html'))) {
-            location.href = '/login.html?expired=1';
-            throw new Error('unauthorized');
-        }
-        return res;
-    }
-    async function errorText(res) {
-        try {
-            const j = await res.json();
-            return j.error || JSON.stringify(j);
-        } catch (e) {
-            return res.status + ' ' + res.statusText;
-        }
-    }
-    function logAtBottom() {
-        const el = $('log');
-        return el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
-    }
-
-    function updateLogControls() {
-        const el = $('log');
-        if (logTitleKey === 'log.jobTitle' && logTitleParams) {
-            $('logTitle').textContent = t(logTitleKey, {
-                id: logTitleParams.id,
-                status: jobStatusLabel(logTitleParams.status)
-            });
-        } else {
-            $('logTitle').textContent = t(logTitleKey, logTitleParams || undefined);
-        }
-        $('logLiveBtn').hidden = logView === 'live' || liveLogLines.length === 0;
-        $('logBottomBtn').disabled = logAtBottom();
-        const empty = logLoading || logLines.length === 0;
-        $('logCopyBtn').disabled = empty;
-        $('logDownloadBtn').disabled = empty;
-        $('logCopyBtn').textContent = logCopyState === 'ok'
-            ? t('log.copied')
-            : (logCopyState === 'fail' ? t('log.copyFailed') : t('log.copy'));
-        $('logExpandBtn').textContent = $('logCard').classList.contains('log-expanded')
-            ? t('log.collapse')
-            : t('log.expand');
-    }
-
-    function setLogDisplayLines(lines, {scrollBottom = false} = {}) {
-        const el = $('log');
-        logLines = lines.slice();
-        logLoading = false;
-        el.textContent = logLines.length ? logLines.join('\n') + '\n' : '';
-        if (scrollBottom && $('logFollow').checked) el.scrollTop = el.scrollHeight;
-        updateLogControls();
-    }
-
-    function appendLinesToView(lines) {
-        if (!lines.length) return;
-        const el = $('log');
-        const shouldFollow = $('logFollow').checked && logAtBottom();
-        el.appendChild(document.createTextNode(lines.join('\n') + '\n'));
-        logLines.push(...lines);
-        if (shouldFollow) el.scrollTop = el.scrollHeight;
-        updateLogControls();
-    }
-
-    function appendLiveLog(lines) {
-        if (!lines.length) return;
-        liveLogLines.push(...lines);
-        if (logView === 'live') {
-            appendLinesToView(lines);
-        } else {
-            updateLogControls();
-        }
-    }
-
-    function appendLog(line) {
-        appendLiveLog([line]);
-    }
-
-    function resetLiveLog() {
-        liveLogLines = [];
-        if (logView === 'live') setLogDisplayLines([]);
-        updateLogControls();
-    }
-
-    function showLiveLog({scrollBottom = true} = {}) {
-        logView = 'live';
-        logTitleKey = 'log.titleCurrent';
-        logTitleParams = null;
-        logFileName = 'superset-importer.log';
-        setLogDisplayLines(liveLogLines, {scrollBottom});
-    }
-
-    $('log').addEventListener('scroll', updateLogControls);
-    $('logFollow').addEventListener('change', () => {
-        if ($('logFollow').checked) $('log').scrollTop = $('log').scrollHeight;
-        updateLogControls();
-    });
-    $('logBottomBtn').onclick = () => {
-        $('log').scrollTop = $('log').scrollHeight;
-        updateLogControls();
-    };
-    $('logLiveBtn').onclick = () => showLiveLog();
-    $('logCopyBtn').onclick = async () => {
-        const text = logLines.join('\n');
-        if (!text) return;
-        let ok = false;
-        try {
-            if (navigator.clipboard && window.isSecureContext) {
-                await navigator.clipboard.writeText(text);
-                ok = true;
-            }
-        } catch (e) { /* fall through to legacy copy */ }
-        if (!ok) {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.style.position = 'fixed';
-            ta.style.top = '-1000px';
-            document.body.appendChild(ta);
-            ta.select();
-            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-            ta.remove();
-        }
-        logCopyState = ok ? 'ok' : 'fail';
-        if (logCopyTimer) clearTimeout(logCopyTimer);
-        logCopyTimer = setTimeout(() => {
-            logCopyTimer = null;
-            logCopyState = null;
-            updateLogControls();
-        }, 1200);
-        updateLogControls();
-    };
-    function saveBlob(blob, filename) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-    $('logDownloadBtn').onclick = () => {
-        const text = logLines.join('\n');
-        if (!text) return;
-        saveBlob(new Blob([text + '\n'], {type: 'text/plain;charset=utf-8'}), logFileName);
-    };
-    $('logExpandBtn').onclick = () => {
-        const expanded = $('logCard').classList.toggle('log-expanded');
-        document.body.classList.toggle('log-expanded-open', expanded);
-        updateLogControls();
-    };
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && $('logCard').classList.contains('log-expanded')) {
-            $('logExpandBtn').click();
-        }
-    });
-    updateLogControls();
-
-    function short(s) {
-        return s ? s.substring(0, 8) : '—';
-    }
-
-    function setViewStatus(view, key, params) {
-        view.statusState = key ? { key, params: params || null } : null;
-        refreshViewStatus(view);
-    }
-    function setViewStatusFn(view, fn) {
-        view.statusState = fn || null;
-        refreshViewStatus(view);
-    }
-    function refreshViewStatus(view) {
-        const el = view.statusEl();
-        if (!el) return;
-        const state = view.statusState;
-        if (!state) { el.textContent = ''; return; }
-        el.textContent = typeof state === 'function' ? state() : t(state.key, state.params || undefined);
-    }
-    function setStatus(key, params) { setViewStatus(importView, key, params); }
-    function setStatusFn(fn) { setViewStatusFn(importView, fn); }
-    function refreshStatusLine() {
-        refreshViewStatus(importView);
-        refreshViewStatus(transferView);
-    }
-
-    function setAnalyzeHint(key) {
-        analyzeHintKey = key || null;
-        $('analyzeHint').textContent = analyzeHintKey ? t(analyzeHintKey) : '';
-    }
-
-    function setViewCompareInfo(view, state) {
-        view.compare.info = state || null;
-        refreshViewCompareInfo(view);
-    }
-    function refreshViewCompareInfo(view) {
-        const el = view.compareInfoEl();
-        if (!el) return;
-        const info = view.compare.info;
-        if (!info) { el.textContent = ''; return; }
-        if (info.type === 'loading') {
-            el.innerHTML = '<span class="spinner"></span>' + esc(t('compare.loading'));
-            return;
-        }
-        if (info.type === 'counts') {
-            const c = info.c;
-            el.textContent = t('compare.counts', {
-                newCount: c.NEW,
-                sameCount: c.SAME,
-                changedCount: c.CHANGED
-            });
-            return;
-        }
-        el.textContent = t(info.key, info.params || undefined);
-    }
-    function setCompareInfo(state) { setViewCompareInfo(importView, state); }
-    function refreshCompareInfo() {
-        refreshViewCompareInfo(importView);
-        refreshViewCompareInfo(transferView);
-    }
-
-    // ---- header controls (language / theme) ----
-    const THEME_ICONS = { light: '☀', dark: '☾', system: '◐' };
-
-    function updateLangButton() {
-        const btn = $('langBtn');
-        if (!btn) return;
-        const lang = SII18n.getLang();
-        btn.textContent = lang.toUpperCase();
-        const label = t(lang === 'ru' ? 'header.langSwitchToEn' : 'header.langSwitchToRu');
-        btn.title = label;
-        btn.setAttribute('aria-label', label);
-    }
-
-    function updateThemeButton() {
-        const btn = $('themeBtn');
-        if (!btn) return;
-        const mode = SITheme.getMode();
-        const resolved = SITheme.getResolved();
-        btn.textContent = THEME_ICONS[mode] || THEME_ICONS.system;
-        let key;
-        let params = null;
-        if (mode === 'light') {
-            key = 'theme.titleLight';
-        } else if (mode === 'dark') {
-            key = 'theme.titleDark';
-        } else {
-            key = 'theme.titleSystem';
-            params = { resolved: t(resolved === 'dark' ? 'theme.modeDark' : 'theme.modeLight') };
-        }
-        const label = t(key, params);
-        btn.title = label;
-        btn.setAttribute('aria-label', label);
-    }
-
-    function updateHeaderControls() {
-        updateLangButton();
-        updateThemeButton();
-    }
-
-    function onI18nChange() {
-        closeHistMenu();
-        SII18n.applyI18n(document);
-        updateHeaderControls();
-        updateProfileSelectPlaceholder();
-        setProfileExpanded(profileExpanded, false);
-        updateProfileHint();
-        if (passwordPlaceholderKey) setPasswordPlaceholder(passwordPlaceholderKey);
-        if (analyzeHintKey) setAnalyzeHint(analyzeHintKey);
-        renderArchives(importView);
-        renderTransferQueue();
-        renderTransferCatalog();
-        refreshTransferCatalogHint();
-        populateTransferProfileSelects();
-        refreshCompareInfo();
-        renderHistory();
-        updateLogControls();
-        refreshStatusLine();
-        if (!$('changelogModal').hidden) {
-            renderChangelogSubtitle();
-            renderChangelogBody();
-        }
-    }
-
-    $('langBtn').onclick = () => { SII18n.toggleLang(); };
-    $('themeBtn').onclick = () => { SITheme.cycleMode(); };
-    document.addEventListener('themechange', updateThemeButton);
-    document.addEventListener('i18nchange', onI18nChange);
-
-    // ---- version ----
-    async function loadVersion() {
-        try {
-            const res = await api('/api/version');
-            const data = await res.json();
-            if (data.version) {
-                appVersion = String(data.version);
-                $('version').textContent = 'v' + appVersion;
-                renderChangelogSubtitle();
-            }
-        } catch (e) { /* ignore */ }
-    }
-
-    // ---- changelog ----
-    const CHANGELOG_TYPES = {
-        added: {key: 'changelog.type.added', cls: 'ch-added'},
-        changed: {key: 'changelog.type.changed', cls: 'ch-changed'},
-        fixed: {key: 'changelog.type.fixed', cls: 'ch-fixed'},
-        security: {key: 'changelog.type.security', cls: 'ch-security'},
-        removed: {key: 'changelog.type.removed', cls: 'ch-removed'}
-    };
-
-    function localizedEntryField(obj, field) {
-        if (!obj) return '';
-        if (SII18n.getLang() === 'en') {
-            const enValue = obj[field + '_en'];
-            if (enValue !== undefined && enValue !== null && String(enValue).trim() !== '') {
-                return String(enValue);
-            }
-        }
-        const value = obj[field];
-        return value !== undefined && value !== null ? String(value) : '';
-    }
-
-    function renderChangelogEntry(entry) {
-        const version = entry && entry.version != null ? String(entry.version) : '';
-        const isCurrent = !!(version && appVersion && version === appVersion);
-        const changes = Array.isArray(entry && entry.changes) ? entry.changes : [];
-        const rows = changes.map(c => {
-            const type = c && c.type != null ? String(c.type) : '';
-            const meta = CHANGELOG_TYPES[type];
-            const badgeLabel = meta ? t(meta.key) : (type || t('changelog.type.other'));
-            const badgeCls = meta ? meta.cls : 'ch-changed';
-            const text = localizedEntryField(c, 'text');
-            return `<li><span class="ch-badge ${esc(badgeCls)}">${esc(badgeLabel)}</span><span>${esc(text)}</span></li>`;
-        }).join('');
-        const badges = (isCurrent
-            ? ' <span class="ch-badge ch-current">' + esc(t('changelog.currentBadge')) + '</span>'
-            : '')
-            + (entry && entry.released === false
-                ? ' <span class="ch-badge ch-unreleased">' + esc(t('changelog.unreleasedBadge')) + '</span>'
-                : '');
-        const date = entry && entry.date ? ` <span class="hint">${esc(entry.date)}</span>` : '';
-        const titleText = localizedEntryField(entry, 'title');
-        const title = titleText
-            ? `<div class="changelog-entry-title">${esc(titleText)}</div>` : '';
-        return `<div class="changelog-entry">
-            <div class="changelog-version-row"><span class="changelog-version">v${esc(version)}</span>${badges}${date}</div>
-            ${title}
-            <ul class="changelog-list">${rows}</ul>
-        </div>`;
-    }
-
-    function renderChangelogSubtitle() {
-        const el = $('changelogSub');
-        if (!el) return;
-        el.textContent = appVersion ? t('changelog.currentVersion', {version: appVersion}) : '';
-    }
-
-    function renderChangelogBody() {
-        const body = $('changelogBody');
-        if (!body) return;
-        if (changelogLoading) {
-            body.innerHTML = '<span class="spinner"></span>' + esc(t('changelog.loading'));
-            return;
-        }
-        if (changelogError) {
-            body.textContent = t(changelogError.key, {error: changelogError.error});
-            return;
-        }
-        if (!Array.isArray(changelogCache) || !changelogCache.length) {
-            body.innerHTML = '<div class="hint">' + esc(t('changelog.empty')) + '</div>';
-            return;
-        }
-        body.innerHTML = changelogCache.map(renderChangelogEntry).join('');
-    }
-
-    async function openChangelog() {
-        renderChangelogSubtitle();
-        $('changelogModal').hidden = false;
-        if (changelogCache) {
-            changelogLoading = false;
-            changelogError = null;
-            renderChangelogBody();
-            return;
-        }
-        if (changelogLoading) {
-            renderChangelogBody();
-            return;
-        }
-        changelogLoading = true;
-        changelogError = null;
-        renderChangelogBody();
-        try {
-            const res = await api('/api/changelog');
-            if (!res.ok) {
-                changelogLoading = false;
-                changelogError = {key: 'changelog.loadError', error: await errorText(res)};
-                renderChangelogBody();
-                return;
-            }
-            changelogCache = await res.json();
-            changelogLoading = false;
-            renderChangelogBody();
-        } catch (e) {
-            changelogLoading = false;
-            changelogError = {key: 'changelog.error', error: e};
-            renderChangelogBody();
-        }
-    }
-
-    function closeChangelog() {
-        $('changelogModal').hidden = true;
-    }
-
-    $('changelogBtn').onclick = openChangelog;
-    $('changelogClose').onclick = closeChangelog;
-    $('changelogModal').addEventListener('click', e => {
-        if (e.target === $('changelogModal')) closeChangelog();
-    });
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && !$('changelogModal').hidden) closeChangelog();
-    });
-
-    // ---- profiles ----
-    function updateProfileSummary() {
-        const summary = $('profileSummary');
-        if (!summary) return;
-        const name = $('name').value.trim();
-        const baseUrl = $('baseUrl').value.trim();
-        const username = $('username').value.trim();
-        const dirty = !!loadedProfile && activeProfile !== loadedProfile;
-        const parts = [];
-        if (loadedProfile) parts.push(t('profile.summaryExisting', {name: loadedProfile}));
-        else if (name) parts.push(t('profile.summaryNew', {name: name}));
-        if (baseUrl) parts.push(baseUrl);
-        if (username) parts.push(username);
-        let text = parts.length ? parts.join(' · ') : t('profile.summaryNone');
-        if (dirty) text += t('profile.summaryDirtySuffix');
-        summary.textContent = text;
-    }
-
-    function setProfileExpanded(expanded, persist) {
-        profileExpanded = !!expanded;
-        $('profileDetails').hidden = !profileExpanded;
-        $('profileSummary').hidden = profileExpanded;
-        const btn = $('profileToggleBtn');
-        btn.textContent = profileExpanded ? t('profile.collapse') : t('profile.edit');
-        btn.setAttribute('aria-expanded', profileExpanded ? 'true' : 'false');
-        if (persist) {
-            profileTogglePref = profileExpanded ? '1' : '0';
-            try { localStorage.setItem('supersetImporter.profileExpanded', profileTogglePref); } catch (e) { /* ignore */ }
-        }
-        updateProfileSummary();
-    }
-
-    function updateProfileHint() {
-        updateProfileSummary();
-        const hint = $('profileHint');
-        if (!hint) return;
-        if (loadedProfile) {
-            const dirty = activeProfile !== loadedProfile;
-            hint.textContent = dirty
-                ? t('profile.hintDirty', {name: loadedProfile})
-                : t('profile.hintLoaded', {name: loadedProfile});
-        } else {
-            hint.textContent = t('profile.hintNew');
-        }
-    }
-
-    function updateProfileSelectPlaceholder() {
-        const sel = $('profileSelect');
-        if (!sel) return;
-        const first = sel.querySelector('option[value=""]');
-        if (first) first.textContent = t('profile.placeholder');
-    }
-
-    function setPasswordPlaceholder(key) {
-        passwordPlaceholderKey = key || null;
-        $('password').placeholder = passwordPlaceholderKey ? t(passwordPlaceholderKey) : '';
-    }
-
-    async function loadProfiles() {
-        const res = await api('/api/profiles');
-        const list = await res.json();
-        profilesCache = list;
-        const sel = $('profileSelect');
-        const prev = sel.value || loadedProfile;
-        sel.innerHTML = '';
-        const empty = document.createElement('option');
-        empty.value = '';
-        empty.textContent = t('profile.placeholder');
-        sel.appendChild(empty);
-        list.forEach(p => {
-            const opt = document.createElement('option');
-            opt.value = p.name; opt.textContent = p.name;
-            sel.appendChild(opt);
-        });
-        if (prev && list.some(p => p.name === prev)) {
-            sel.value = prev;
-        } else if (loadedProfile && list.some(p => p.name === loadedProfile)) {
-            sel.value = loadedProfile;
-        }
-        populateTransferProfileSelects();
-    }
-
-    function applyProfileToForm(p) {
-        $('name').value = p.name;
-        $('baseUrl').value = p.baseUrl;
-        $('username').value = p.username;
-        $('password').value = '';
-        setPasswordPlaceholder('profile.passwordSavedPlaceholder');
-        loadedProfile = p.name;
-        activeProfile = p.name;
-        updateProfileHint();
-    }
-
-    async function loadSelectedProfile() {
-        const name = $('profileSelect').value;
-        if (!name) return;
-        if (!profilesCache.some(p => p.name === name)) {
-            await loadProfiles();
-        }
-        const p = profilesCache.find(x => x.name === name);
-        if (p) {
-            applyProfileToForm(p);
-            if (profileTogglePref === '1') setProfileExpanded(true, false);
-            else setProfileExpanded(false, false);
-            scheduleCompare(importView);
-        }
-    }
-
-    function resetProfileForm() {
-        $('name').value = '';
-        $('baseUrl').value = '';
-        $('username').value = '';
-        $('password').value = '';
-        setPasswordPlaceholder('profile.passwordPlaceholder');
-        $('profileSelect').value = '';
-        loadedProfile = '';
-        activeProfile = '';
-        setProfileExpanded(true, true);
-        updateProfileHint();
-    }
-
-    $('profileSelect').addEventListener('change', () => loadSelectedProfile());
-    $('profileToggleBtn').onclick = () => setProfileExpanded(!profileExpanded, true);
-    $('resetProfileBtn').onclick = () => {
-        resetProfileForm();
-        appendLog(t('log.profileReset'));
-        $('name').focus();
-    };
-
-    $('saveBtn').onclick = async () => {
-        const name = $('name').value.trim();
-        const baseUrl = $('baseUrl').value.trim();
-        const username = $('username').value.trim();
-        const password = $('password').value;
-        if (!name) { appendLog(t('log.profileNameRequired')); return; }
-        if (!baseUrl) { appendLog(t('log.profileBaseUrlRequired')); return; }
-        if (!username) { appendLog(t('log.profileLoginRequired')); return; }
-        const existingNames = new Set(profilesCache.map(x => x.name));
-        if (!loadedProfile) {
-            if (existingNames.has(name)) {
-                appendLog(t('log.profileExistsEdit', {name}));
-                return;
-            }
-            if (!password) { appendLog(t('log.profilePasswordRequired')); return; }
-        } else if (name !== loadedProfile && existingNames.has(name)) {
-            appendLog(t('log.profileExistsRename', {name}));
-            return;
-        }
-        const p = {
-            name,
-            baseUrl,
-            username,
-            password,
-            originalName: loadedProfile || null
-        };
-        const res = await api('/api/profiles', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(p)
-        });
-        if (!res.ok) { appendLog(t('log.profileSaveError', {error: await errorText(res)})); return; }
-        if (loadedProfile && loadedProfile !== name) {
-            appendLog(t('log.profileRenamed', {oldName: loadedProfile, newName: name}));
-        } else if (loadedProfile) {
-            appendLog(t('log.profileUpdated', {name}));
-        } else {
-            appendLog(t('log.profileCreated', {name}));
-        }
-        loadedProfile = name;
-        activeProfile = name;
-        if ($('password').value) {
-            $('password').value = '';
-            setPasswordPlaceholder('profile.passwordSavedPlaceholder');
-        }
-        await loadProfiles();
-        $('profileSelect').value = name;
-        updateProfileHint();
-        scheduleCompare(importView);
-    };
-
-    $('deleteBtn').onclick = async () => {
-        const name = $('profileSelect').value;
-        if (!name) return;
-        if (!confirm(t('profile.deleteConfirm', {name}))) return;
-        await api('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
-        appendLog(t('log.profileDeleted', {name}));
-        if (activeProfile === name) activeProfile = '';
-        if (loadedProfile === name) {
-            resetProfileForm();
-        }
-        await loadProfiles();
-        updateProfileHint();
-    };
-
-    $('name').addEventListener('input', updateProfileSummary);
-    ['baseUrl', 'username'].forEach(id => {
-        $(id).addEventListener('input', () => {
-            if (!loadedProfile) { updateProfileSummary(); return; }
-            const p = profilesCache.find(x => x.name === loadedProfile);
-            const dirty = !p || p.baseUrl !== $('baseUrl').value || p.username !== $('username').value;
-            activeProfile = dirty ? '' : loadedProfile;
-            updateProfileHint();
-            if (!dirty) scheduleCompare(importView);
-        });
-    });
-
-    // ---- views (import tab + transfer queue share the archive card logic) ----
-    const importView = {
-        id: 'import',
-        rootId: 'archives',
-        items: () => archives,
-        removeArchive: a => { archives = archives.filter(x => x !== a); },
-        render: () => renderArchives(importView),
-        creds: importCreds,
-        targetDbs: [],
-        targetDbsAttemptedKey: '',
-        targetDbsLoadedKey: '',
-        targetDbsSeq: 0,
-        compare: { timer: null, seq: 0, abort: null, info: null },
-        statusState: null,
-        statusEl: () => $('statusLine'),
-        compareInfoEl: () => $('compareInfo'),
-        buttonId: 'importBtn',
-        allowRefreshSource: false
-    };
-    const transferView = {
-        id: 'transfer',
-        rootId: 'transferQueue',
-        items: () => transferItems.filter(x => x.preview),
-        removeArchive: a => {
-            transferItems = transferItems.filter(x => x !== a);
-            renderTransferCatalog();
-        },
-        render: () => renderTransferQueue(),
-        creds: transferTargetCreds,
-        targetDbs: [],
-        targetDbsAttemptedKey: '',
-        targetDbsLoadedKey: '',
-        targetDbsSeq: 0,
-        compare: { timer: null, seq: 0, abort: null, info: null },
-        statusState: null,
-        statusEl: () => $('transferStatusLine'),
-        compareInfoEl: () => $('transferCompareInfo'),
-        buttonId: 'transferBtn',
-        allowRefreshSource: true,
-        refreshSource: refreshTransferArchive
-    };
-
-    function importCreds() {
-        return {
-            baseUrl: $('baseUrl').value,
-            username: $('username').value,
-            password: $('password').value,
-            profile: activeProfile || null
-        };
-    }
-
-    function transferSourceCreds() {
-        const p = profilesCache.find(x => x.name === transferSource);
-        if (!p) return { baseUrl: '', username: '', password: '', profile: null };
-        return { baseUrl: p.baseUrl, username: p.username, password: '', profile: p.name };
-    }
-
-    function transferTargetCreds() {
-        const p = profilesCache.find(x => x.name === transferTarget);
-        if (!p) return { baseUrl: '', username: '', password: '', profile: null };
-        return { baseUrl: p.baseUrl, username: p.username, password: '', profile: p.name };
-    }
-
-    // ---- archives model ----
-    function makeArchive(preview) {
-        const a = {
-            preview,
-            endpoint: 'assets',
-            removeDb: true,
-            remapDb: true,
-            syncColumns: false,
-            syncMetrics: false,
-            dbOverrides: {},
-            compareStatus: {},
-            selection: { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() }
-        };
-        applyEndpointDefaults(a);
-        return a;
-    }
-
-    // Mirror of server-side SelectionResolver (dashboard -> charts -> datasets -> databases).
-    // Keep addDependencies/pruneUp in sync with SelectionResolver.resolve.
-    function addDependencies(a) {
-        if (a.endpoint === 'dashboard_only') return;
-        const p = a.preview;
-        const sel = a.selection;
-        const charts = new Map(p.charts.map(c => [c.uuid, c]));
-        const datasets = new Map(p.datasets.map(d => [d.uuid, d]));
-        const dbs = new Map(p.databases.map(d => [d.uuid, d]));
-        const skipDb = a.endpoint === 'assets' && a.removeDb;
-        let changed = true;
-        while (changed) {
-            changed = false;
-            for (const d of p.dashboards) {
-                if (sel.dashboards.has(d.uuid)) {
-                    for (const cu of (d.chartUuids || [])) {
-                        if (charts.has(cu) && !sel.charts.has(cu)) { sel.charts.add(cu); changed = true; }
-                    }
-                }
-            }
-            for (const c of p.charts) {
-                if (sel.charts.has(c.uuid) && c.datasetUuid && datasets.has(c.datasetUuid) && !sel.datasets.has(c.datasetUuid)) {
-                    sel.datasets.add(c.datasetUuid); changed = true;
-                }
-            }
-            if (!skipDb) {
-                for (const ds of p.datasets) {
-                    if (sel.datasets.has(ds.uuid) && ds.databaseUuid && dbs.has(ds.databaseUuid) && !sel.databases.has(ds.databaseUuid)) {
-                        sel.databases.add(ds.databaseUuid); changed = true;
-                    }
-                }
-            }
-        }
-    }
-
-    function pruneUp(a) {
-        if (a.endpoint === 'dashboard_only') return;
-        const p = a.preview;
-        const sel = a.selection;
-        const skipDb = a.endpoint === 'assets' && a.removeDb;
-        const charts = new Map(p.charts.map(c => [c.uuid, c]));
-        const datasets = new Map(p.datasets.map(d => [d.uuid, d]));
-        let changed = true;
-        while (changed) {
-            changed = false;
-            for (const d of p.dashboards) {
-                if (sel.dashboards.has(d.uuid) && (d.chartUuids || []).some(cu => !sel.charts.has(cu))) {
-                    sel.dashboards.delete(d.uuid); changed = true;
-                }
-            }
-            for (const c of p.charts) {
-                if (sel.charts.has(c.uuid) && c.datasetUuid && !sel.datasets.has(c.datasetUuid)) {
-                    sel.charts.delete(c.uuid); changed = true;
-                }
-            }
-            if (!skipDb) {
-                for (const ds of p.datasets) {
-                    if (sel.datasets.has(ds.uuid) && ds.databaseUuid && !sel.databases.has(ds.databaseUuid)) {
-                        sel.datasets.delete(ds.uuid); changed = true;
-                    }
-                }
-            }
-        }
-    }
-
-    function applyEndpointDefaults(a) {
-        const p = a.preview;
-        a.selection = { dashboards: new Set(), charts: new Set(), datasets: new Set(), databases: new Set() };
-        if (a.endpoint === 'assets') {
-            p.dashboards.forEach(d => a.selection.dashboards.add(d.uuid));
-            p.charts.forEach(c => a.selection.charts.add(c.uuid));
-            p.datasets.forEach(d => a.selection.datasets.add(d.uuid));
-            if (!a.removeDb) p.databases.forEach(d => a.selection.databases.add(d.uuid));
-        } else if (a.endpoint === 'dashboard' || a.endpoint === 'dashboard_only') {
-            p.dashboards.forEach(d => a.selection.dashboards.add(d.uuid));
-        } else if (a.endpoint === 'chart') {
-            p.charts.forEach(c => a.selection.charts.add(c.uuid));
-        } else if (a.endpoint === 'dataset') {
-            p.datasets.forEach(d => a.selection.datasets.add(d.uuid));
-        } else if (a.endpoint === 'database') {
-            p.databases.forEach(d => a.selection.databases.add(d.uuid));
-        }
-        addDependencies(a);
-    }
-
-    function visibleGroups(a) {
-        switch (a.endpoint) {
-            case 'dashboard', 'dashboard_only': return ['dashboards'];
-            case 'chart': return ['charts'];
-            case 'dataset': return ['datasets'];
-            case 'database': return ['databases'];
-            default: return ['dashboards', 'charts', 'datasets', 'databases'];
-        }
-    }
-
-    function itemLabel(kind, item) {
-        if (kind === 'dashboards') return item.title || t('archive.untitled');
-        if (kind === 'charts') return item.name || item.uuid;
-        if (kind === 'datasets') return item.tableName || item.uuid;
-        return item.name || item.uuid;
-    }
-    function itemSub(kind, item) {
-        if (kind === 'dashboards') return short(item.uuid) + ' · ' + t('archive.chartsCount', {count: item.chartCount});
-        if (kind === 'charts') return short(item.uuid) + ' · ' + (item.vizType || '—');
-        if (kind === 'datasets') return short(item.uuid) + (item.databaseUuid ? ' · ' + t('archive.dbPrefix') + ' ' + short(item.databaseUuid) : '');
-        return short(item.uuid);
-    }
-
-    function archiveSourceDbs(a) {
-        const byUuid = new Map();
-        (a.preview.databases || []).forEach(db => {
-            if (db && db.uuid) byUuid.set(db.uuid, {uuid: db.uuid, name: db.name || ''});
-        });
-        const used = new Set();
-        (a.preview.datasets || []).forEach(ds => {
-            if (ds.databaseUuid) {
-                used.add(ds.databaseUuid);
-                if (!byUuid.has(ds.databaseUuid)) {
-                    byUuid.set(ds.databaseUuid, {uuid: ds.databaseUuid, name: ''});
-                }
-            }
-        });
-        return [...used].map(uuid => byUuid.get(uuid));
-    }
-
-    function targetDbLabel(db) {
-        const name = db.name || db.uuid;
-        const backend = db.backend ? ' (' + db.backend + ')' : '';
-        return name + backend + ' · ' + short(db.uuid);
-    }
-
-    function targetDbOptions(view, a, sourceUuid) {
-        const ov = a.dbOverrides[sourceUuid];
-        const cur = (ov && ov.databaseUuid) || '';
-        let html = '<option value="">' + esc(t('dbmap.asInArchive')) + '</option>';
-        view.targetDbs.forEach(db => {
-            html += `<option value="${esc(db.uuid)}"${db.uuid === cur ? ' selected' : ''}>${esc(targetDbLabel(db))}</option>`;
-        });
-        if (cur && !view.targetDbs.some(db => db.uuid === cur)) {
-            html += `<option value="${esc(cur)}" selected>${esc(t('dbmap.missingOption', {uuid: cur}))}</option>`;
-        }
-        return html;
-    }
-
-    function dbMapHtml(view, a) {
-        const srcDbs = archiveSourceDbs(a);
-        if (a.endpoint !== 'assets' || !srcDbs.length) return '';
-        const rows = srcDbs.map(src => {
-            const ov = a.dbOverrides[src.uuid];
-            const hasTarget = !!(ov && ov.databaseUuid);
-            const disabled = hasTarget ? '' : ' disabled';
-            return `<div class="db-map-row" data-source-db="${esc(src.uuid)}">
-                <span class="db-source" title="${esc(src.uuid)}"><span>${esc(src.name || t('dbmap.archiveDb'))}</span>
-                <span class="sub">${short(src.uuid)}${src.name ? ' · <code>' + esc(src.uuid) + '</code>' : ''}</span></span>
-                <span>→</span>
-                <select data-role="dbTarget" data-source-db="${esc(src.uuid)}" title="${esc(t('dbmap.targetTitle'))}">${targetDbOptions(view, a, src.uuid)}</select>
-                <input type="text" data-role="dbCatalog" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.catalogPlaceholder'))}" value="${esc(ov && ov.catalog ? ov.catalog : '')}"${disabled}>
-                <input type="text" data-role="dbSchema" data-source-db="${esc(src.uuid)}" placeholder="${esc(t('dbmap.schemaPlaceholder'))}" value="${esc(ov && ov.schema ? ov.schema : '')}"${disabled}>
-            </div>`;
-        }).join('');
-        const listState = view.targetDbs.length
-            ? ''
-            : (view.targetDbsLoadedKey
-                ? '<div class="hint">' + esc(t('dbmap.emptyList')) + '</div>'
-                : '<div class="hint">' + esc(t('dbmap.listAfterCredentials')) + '</div>');
-        return `<div class="db-map">
-            <div class="db-map-head"><span class="tree-title" style="margin:0">${esc(t('dbmap.title'))}</span>
-            <button type="button" class="mini" data-role="refreshDbs">${esc(t('dbmap.refresh'))}</button></div>
-            ${rows}
-            <div class="hint">${esc(t('dbmap.hint'))}</div>
-            ${listState}
-        </div>`;
-    }
-
-    function refreshTargetDbSelects(view) {
-        const root = $(view.rootId);
-        if (!root) return;
-        root.querySelectorAll('.db-map-row').forEach(row => {
-            const card = row.closest('[data-upload]');
-            const a = view.items().find(x => x.preview.uploadId === (card && card.dataset.upload));
-            if (!a) return;
-            const source = row.dataset.sourceDb;
-            const sel = row.querySelector('select[data-role="dbTarget"]');
-            if (sel) sel.innerHTML = targetDbOptions(view, a, source);
-            const ov = a.dbOverrides[source];
-            const disabled = !(ov && ov.databaseUuid);
-            row.querySelectorAll('input[data-role="dbCatalog"], input[data-role="dbSchema"]').forEach(inp => {
-                inp.disabled = disabled;
-            });
-        });
-    }
-
-    async function loadTargetDbs(view, force = false) {
-        const creds = view.creds();
-        const base = (creds.baseUrl || '').trim();
-        const user = (creds.username || '').trim();
-        const pass = creds.password || '';
-        const profile = creds.profile || '';
-        if (base === '' || user === '' || (pass === '' && profile === '')) {
-            view.targetDbs = [];
-            view.targetDbsAttemptedKey = '';
-            view.targetDbsLoadedKey = '';
-            refreshTargetDbSelects(view);
-            return;
-        }
-        const key = [base, user, pass, profile].join('|');
-        if (!force && view.targetDbsAttemptedKey === key) return;
-        view.targetDbsAttemptedKey = key;
-        if (view.targetDbsLoadedKey !== key) {
-            view.targetDbs = [];
-            view.targetDbsLoadedKey = '';
-            refreshTargetDbSelects(view);
-        }
-        const seq = ++view.targetDbsSeq;
-        try {
-            const res = await api('/api/superset/databases', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    baseUrl: base,
-                    username: user,
-                    password: pass,
-                    profile: profile || null
-                })
-            });
-            if (seq !== view.targetDbsSeq) return;
-            if (!res.ok) {
-                view.targetDbs = [];
-                view.targetDbsLoadedKey = '';
-                appendLog(t('log.targetDbsLoadError', {error: await errorText(res)}));
-                refreshTargetDbSelects(view);
-                return;
-            }
-            const list = await res.json();
-            if (seq !== view.targetDbsSeq) return;
-            view.targetDbs = Array.isArray(list) ? list : [];
-            view.targetDbsLoadedKey = key;
-            refreshTargetDbSelects(view);
-        } catch (e) {
-            if (seq !== view.targetDbsSeq) return;
-            view.targetDbs = [];
-            view.targetDbsLoadedKey = '';
-            appendLog(t('log.targetDbsRequestError', {error: e}));
-            refreshTargetDbSelects(view);
-        }
-    }
-
-    function esc(s) {
-        return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function statusKey(kind, uuid) {
-        return (KIND_SINGULAR[kind] || kind) + ':' + uuid;
-    }
-
-    function statusMeta(info) {
-        const st = info && info.status;
-        let title = st ? entityStatusTitle(st) : '';
-        if (st === 'CHANGED' && info.details && info.details.length) {
-            title += ': ' + info.details.join(', ');
-        }
-        return { st, title };
-    }
-
-    function updateRowStatus(row, a, kind, uuid, selected) {
-        const info = selected ? a.compareStatus[statusKey(kind, uuid)] : null;
-        const { st, title } = statusMeta(info);
-        row.classList.remove('st-NEW', 'st-SAME', 'st-CHANGED');
-        if (st) row.classList.add('st-' + st);
-        row.title = title;
-        const label = row.querySelector('.st-label');
-        if (label) {
-            label.textContent = st ? entityStatusLabel(st) : '';
-            label.hidden = !st;
-        }
-    }
-
-    function archiveCard(view, a) {
-        const root = $(view.rootId);
-        if (!root) return null;
-        return Array.from(root.querySelectorAll('[data-upload]'))
-            .find(el => el.dataset.upload === a.preview.uploadId) || null;
-    }
-
-    function buildArchiveCard(view, a) {
-        const p = a.preview;
-        const card = document.createElement('div');
-        card.className = 'card archive-card';
-        card.dataset.upload = p.uploadId;
-
-        const epOptions = ENDPOINT_KEYS.map(k =>
-            `<option value="${k}"${a.endpoint === k ? ' selected' : ''}>${esc(epLabel(k))}</option>`).join('');
-
-        const overridesActive = Object.values(a.dbOverrides || {}).some(v => v && v.databaseUuid);
-        let opts = `<select data-role="endpoint" title="${esc(epHint(a.endpoint) || '')}">${epOptions}</select>`;
-        if (a.endpoint === 'assets') {
-            opts += `<label class="check-inline"${overridesActive ? ' title="' + esc(t('archive.removeDbOverrideTitle')) + '"' : ''}><input type="checkbox" data-role="removeDb"${a.removeDb ? ' checked' : ''}${overridesActive ? ' disabled' : ''}> ${esc(t('archive.removeDb'))}</label>`;
-            opts += `<label class="check-inline" title="${esc(t('archive.remapDbTitle'))}"><input type="checkbox" data-role="remapDb"${a.remapDb ? ' checked' : ''}> ${esc(t('archive.remapDb'))}</label>`;
-        }
-        if (a.endpoint === 'dataset') {
-            opts += `<label class="check-inline"><input type="checkbox" data-role="syncColumns"${a.syncColumns ? ' checked' : ''}> sync_columns</label>`;
-            opts += `<label class="check-inline"><input type="checkbox" data-role="syncMetrics"${a.syncMetrics ? ' checked' : ''}> sync_metrics</label>`;
-        }
-
-        let groupsHtml = '';
-        for (const kind of visibleGroups(a)) {
-            const items = p[kind] || [];
-            if (!items.length) continue;
-            const rows = items.map(item => {
-                const selected = a.selection[kind].has(item.uuid);
-                const checked = selected ? ' checked' : '';
-                const info = selected ? a.compareStatus[statusKey(kind, item.uuid)] : null;
-                const { st, title } = statusMeta(info);
-                const stClass = st ? ' st-' + st : '';
-                const label = st
-                    ? `<span class="st-label">${esc(entityStatusLabel(st))}</span>`
-                    : '<span class="st-label" hidden></span>';
-                return `<div class="tree-item${stClass}" data-kind="${kind}" data-uuid="${esc(item.uuid)}" title="${esc(title)}">
-                    <input type="checkbox" data-role="item" data-kind="${kind}" data-uuid="${esc(item.uuid)}"${checked}>
-                    <label><span>${esc(itemLabel(kind, item))}</span>
-                    <span class="sub">${esc(itemSub(kind, item))}${item.uuid ? ' · <code>' + esc(item.uuid) + '</code>' : ''}</span></label>
-                    ${label}
-                </div>`;
-            }).join('');
-            groupsHtml += `<div class="tree-group"><div class="tree-title">${esc(groupLabel(kind))} (${items.length})</div>${rows}</div>`;
-        }
-        if (!groupsHtml) groupsHtml = '<div class="hint">' + esc(t('archive.noEntities')) + '</div>';
-
-        const displayName = a.sourceTitle || p.fileName;
-        const refreshSourceBtn = (view.allowRefreshSource && a.dashboardId)
-            ? `<button class="mini" data-role="refreshSource" title="${esc(t('transfer.refreshSourceTitle'))}">↻</button>`
-            : '';
-        card.innerHTML = `
-            <div class="arc-head">
-                <span class="name" title="${esc(p.fileName)}">${esc(displayName)}</span>
-                <span class="hint">${esc(t('archive.fileMeta', {size: (p.size / 1024).toFixed(1), type: p.metadataType || '—'}))}</span>
-                ${refreshSourceBtn}
-                <button class="mini" data-role="remove">✕</button>
-            </div>
-            <div class="opts"><label style="min-width:auto">${esc(t('archive.endpointLabel'))}</label>${opts}</div>
-            <div class="hint endpoint-hint" style="margin:-4px 0 10px 0">${esc(epHint(a.endpoint) || '')}</div>
-            ${dbMapHtml(view, a)}
-            <div class="tree">${groupsHtml}</div>
-        `;
-        return card;
-    }
-
-    function renderArchives(view) {
-        const root = $(view.rootId);
-        if (!root) return;
-        root.innerHTML = '';
-        view.items().forEach(a => root.appendChild(buildArchiveCard(view, a)));
-    }
-
-    function rerenderArchive(view, a) {
-        const old = archiveCard(view, a);
-        if (old) old.replaceWith(buildArchiveCard(view, a));
-    }
-
-    function refreshArchiveStatuses(view, a) {
-        const card = archiveCard(view, a);
-        if (!card) return;
-        card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
-            const kind = row.dataset.kind;
-            const uuid = row.dataset.uuid;
-            const selected = a.selection[kind] && a.selection[kind].has(uuid);
-            updateRowStatus(row, a, kind, uuid, !!selected);
-        });
-    }
-
-    function refreshAllStatuses(view) {
-        view.items().forEach(a => refreshArchiveStatuses(view, a));
-    }
-
-    function syncArchiveSelection(view, a) {
-        const card = archiveCard(view, a);
-        if (!card) return;
-        card.querySelectorAll('.tree-item[data-kind][data-uuid]').forEach(row => {
-            const kind = row.dataset.kind;
-            const uuid = row.dataset.uuid;
-            const selected = a.selection[kind] && a.selection[kind].has(uuid);
-            const cb = row.querySelector('input[data-role="item"]');
-            if (cb) cb.checked = !!selected;
-            updateRowStatus(row, a, kind, uuid, !!selected);
-        });
-    }
-
-    function resetCompare(view) {
-        if (view.compare.timer) { clearTimeout(view.compare.timer); view.compare.timer = null; }
-        if (view.compare.abort) { view.compare.abort.abort(); view.compare.abort = null; }
-        view.compare.seq++;
-        view.items().forEach(a => { a.compareStatus = {}; });
-        setViewCompareInfo(view, null);
-    }
-
-    function refreshCompareAfterArchivesChange(view) {
-        if (!view.items().length) { resetCompare(view); return; }
-        scheduleCompare(view, 0);
-    }
-
-    // ---- archive events (shared by import and transfer views) ----
-    function handleArchiveClick(view, e) {
-        const refreshBtn = e.target.closest('button[data-role="refreshDbs"]');
-        if (refreshBtn) {
-            loadTargetDbs(view, true);
-            return;
-        }
-        const cardEl = e.target.closest('[data-upload]');
-        if (!cardEl) return;
-        const a = view.items().find(x => x.preview.uploadId === cardEl.dataset.upload);
-        if (!a) return;
-        const refreshSourceBtn = e.target.closest('button[data-role="refreshSource"]');
-        if (refreshSourceBtn && view.allowRefreshSource) {
-            view.refreshSource(a);
-            return;
-        }
-        const btn = e.target.closest('button[data-role="remove"]');
-        if (!btn) return;
-        view.removeArchive(a);
-        view.render();
-        refreshCompareAfterArchivesChange(view);
-    }
-
-    function handleArchiveChange(view, e) {
-        const card = e.target.closest('[data-upload]');
-        if (!card) return;
-        const a = view.items().find(x => x.preview.uploadId === card.dataset.upload);
-        if (!a) return;
-        const role = e.target.dataset.role;
-        if (role === 'endpoint') {
-            a.endpoint = e.target.value;
-            applyEndpointDefaults(a);
-            rerenderArchive(view, a);
-            scheduleCompare(view);
-        } else if (role === 'removeDb') {
-            a.removeDb = e.target.checked;
-            if (a.removeDb) a.selection.databases.clear();
-            addDependencies(a);
-            syncArchiveSelection(view, a);
-            scheduleCompare(view);
-        } else if (role === 'remapDb') {
-            a.remapDb = e.target.checked;
-            scheduleCompare(view);
-        } else if (role === 'dbTarget') {
-            const source = e.target.dataset.sourceDb;
-            const val = e.target.value;
-            if (!val) {
-                delete a.dbOverrides[source];
-            } else {
-                const prev = a.dbOverrides[source] || {};
-                a.dbOverrides[source] = {
-                    databaseUuid: val,
-                    catalog: prev.catalog || '',
-                    schema: prev.schema || ''
-                };
-                a.removeDb = true;
-                a.selection.databases.clear();
-                addDependencies(a);
-            }
-            if (a.endpoint === 'assets' && !val) addDependencies(a);
-            rerenderArchive(view, a);
-            scheduleCompare(view);
-        } else if (role === 'dbCatalog' || role === 'dbSchema') {
-            const source = e.target.dataset.sourceDb;
-            const ov = a.dbOverrides[source];
-            if (ov) {
-                if (role === 'dbCatalog') ov.catalog = e.target.value;
-                else ov.schema = e.target.value;
-            }
-            scheduleCompare(view);
-        } else if (role === 'syncColumns') {
-            a.syncColumns = e.target.checked;
-        } else if (role === 'syncMetrics') {
-            a.syncMetrics = e.target.checked;
-        } else if (role === 'item') {
-            const kind = e.target.dataset.kind;
-            const uuid = e.target.dataset.uuid;
-            if (e.target.checked) {
-                a.selection[kind].add(uuid);
-                addDependencies(a);
-            } else {
-                a.selection[kind].delete(uuid);
-                pruneUp(a);
-            }
-            syncArchiveSelection(view, a);
-            scheduleCompare(view);
-        }
-    }
-
-    $('archives').addEventListener('click', e => handleArchiveClick(importView, e));
-    $('archives').addEventListener('change', e => handleArchiveChange(importView, e));
-
-    // ---- upload / preview ----
-    async function analyzeFiles(files) {
-        const picked = Array.from(files || []);
-        if (!picked.length) return;
-        if (uploading) {
-            setAnalyzeHint('archive.waitAnalyzing');
-            return;
-        }
-        const zipFiles = picked.filter(f => f.name.toLowerCase().endsWith('.zip'));
-        const skipped = picked.filter(f => !f.name.toLowerCase().endsWith('.zip'));
-        if (skipped.length) {
-            appendLog(t('log.skippedNonZip', {files: skipped.map(f => f.name).join(', ')}));
-        }
-        if (!zipFiles.length) {
-            setAnalyzeHint('archive.needZip');
-            return;
-        }
-        uploading = true;
-        setAnalyzeHint('archive.analyzing');
-        try {
-            const fd = new FormData();
-            zipFiles.forEach(f => fd.append('files', f));
-            const res = await api('/api/archives/preview', { method: 'POST', body: fd });
-            if (!res.ok) {
-                appendLog(t('log.analyzeError', {error: await errorText(res)}));
-                setAnalyzeHint(null);
-                return;
-            }
-            const previews = await res.json();
-            previews.forEach(p => {
-                const a = makeArchive(p);
-                archives.push(a);
-                $('archives').appendChild(buildArchiveCard(importView, a));
-            });
-            setAnalyzeHint(null);
-            appendLog(t('log.analyzedCount', {count: previews.length}));
-            scheduleCompare(importView);
-        } catch (e) {
-            appendLog(t('log.requestError', {error: e}));
-            setAnalyzeHint(null);
-        } finally {
-            uploading = false;
-        }
-    }
-
-    $('fileInput').onchange = () => {
-        const picked = [...$('fileInput').files];
-        $('fileInput').value = '';
-        analyzeFiles(picked);
-    };
-
-    const dropCard = $('archiveDropCard');
-    const dropZone = $('dropZone');
-    let dragDepth = 0;
-    function dragHasFiles(e) {
-        return !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
-    }
-    dropZone.onclick = () => { if (!uploading) $('fileInput').click(); };
-    dropZone.onkeydown = e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            dropZone.click();
-        }
-    };
-    ['dragenter', 'dragover'].forEach(evt => dropCard.addEventListener(evt, e => {
-        if (!dragHasFiles(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'copy';
-        if (evt === 'dragenter') dragDepth++;
-        dropCard.classList.add('drag-over');
-    }));
-    dropCard.addEventListener('dragleave', () => {
-        dragDepth = Math.max(0, dragDepth - 1);
-        if (!dragDepth) dropCard.classList.remove('drag-over');
-    });
-    dropCard.addEventListener('drop', e => {
-        if (!dragHasFiles(e)) return;
-        e.preventDefault();
-        dragDepth = 0;
-        dropCard.classList.remove('drag-over');
-        analyzeFiles(e.dataTransfer.files);
-    });
-    window.addEventListener('dragover', e => { if (dragHasFiles(e)) e.preventDefault(); });
-    window.addEventListener('drop', e => { if (dragHasFiles(e)) e.preventDefault(); });
-
-    $('clearBtn').onclick = () => { archives = []; renderArchives(importView); resetCompare(importView); };
-
-    // ---- import / compare payload ----
-    function dbOverridesPayload(a) {
-        const out = {};
-        Object.entries(a.dbOverrides || {}).forEach(([source, ov]) => {
-            if (!ov || !ov.databaseUuid) return;
-            out[source] = {
-                databaseUuid: ov.databaseUuid,
-                catalog: (ov.catalog || '').trim() || null,
-                schema: (ov.schema || '').trim() || null
-            };
-        });
-        return out;
-    }
-
-    function archivesPayload(view) {
-        return view.items().map(a => ({
-            uploadId: a.preview.uploadId,
-            endpoint: a.endpoint,
-            removeDb: a.endpoint === 'assets' ? a.removeDb : false,
-            remapDb: a.endpoint === 'assets' ? a.remapDb : false,
-            syncColumns: a.endpoint === 'dataset' ? a.syncColumns : false,
-            syncMetrics: a.endpoint === 'dataset' ? a.syncMetrics : false,
-            dbOverrides: a.endpoint === 'assets' ? dbOverridesPayload(a) : {},
-            selection: {
-                dashboards: [...a.selection.dashboards],
-                charts: [...a.selection.charts],
-                datasets: [...a.selection.datasets],
-                databases: [...a.selection.databases]
-            }
-        }));
-    }
-
-    // ---- auto compare ----
-    function hasCredentials(view) {
-        const c = view.creds();
-        const base = (c.baseUrl || '').trim();
-        const user = (c.username || '').trim();
-        return base !== '' && user !== '' && ((c.password || '') !== '' || !!c.profile);
-    }
-
-    function scheduleCompare(view, delay = 300) {
-        if (view.compare.timer) clearTimeout(view.compare.timer);
-        view.compare.timer = setTimeout(() => { view.compare.timer = null; runCompare(view); }, delay);
-    }
-
-    async function runCompare(view) {
-        if (view.compare.abort) { view.compare.abort.abort(); view.compare.abort = null; }
-        loadTargetDbs(view);
-        const items = view.items();
-        if (!items.length) { setViewCompareInfo(view, null); return; }
-        if (!hasCredentials(view)) {
-            view.compare.seq++;
-            items.forEach(a => { a.compareStatus = {}; });
-            refreshAllStatuses(view);
-            setViewCompareInfo(view, {type: 'text', key: 'compare.needCredentials'});
-            return;
-        }
-        const seq = ++view.compare.seq;
-        const controller = new AbortController();
-        view.compare.abort = controller;
-        setViewCompareInfo(view, {type: 'loading'});
-        const creds = view.creds();
-        try {
-            const body = {
-                baseUrl: creds.baseUrl,
-                username: creds.username,
-                password: creds.password || '',
-                profile: creds.profile || null,
-                archives: archivesPayload(view)
-            };
-            const res = await api('/api/archives/compare', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-                signal: controller.signal
-            });
-            if (seq !== view.compare.seq) return;
-            if (!res.ok) {
-                setViewCompareInfo(view, null);
-                appendLog(t('log.compareError', {error: await errorText(res)}));
-                return;
-            }
-            const data = await res.json();
-            if (seq !== view.compare.seq) return;
-            const byUpload = {};
-            (data.results || []).forEach(r => {
-                byUpload[r.uploadId] = byUpload[r.uploadId] || {};
-                byUpload[r.uploadId][r.kind + ':' + r.uuid] = { status: r.status, details: r.details || [] };
-                if (r.details && r.details.length) {
-                    console.log('compare', r.kind, r.name || r.uuid, r.status, 'fields:', r.details);
-                }
-            });
-            items.forEach(a => {
-                const incoming = byUpload[a.preview.uploadId] || {};
-                const merged = Object.assign({}, a.compareStatus, incoming);
-                Object.keys(a.selection).forEach(kind => {
-                    a.selection[kind].forEach(uuid => {
-                        const key = statusKey(kind, uuid);
-                        if (!incoming[key]) delete merged[key];
-                    });
-                });
-                a.compareStatus = merged;
-            });
-            refreshAllStatuses(view);
-            const c = { NEW: 0, SAME: 0, CHANGED: 0 };
-            (data.results || []).forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
-            setViewCompareInfo(view, {type: 'counts', c});
-        } catch (e) {
-            if (e && e.name === 'AbortError') return;
-            if (seq === view.compare.seq) {
-                setViewCompareInfo(view, null);
-                appendLog(t('log.compareRequestError', {error: e}));
-            }
-        } finally {
-            if (view.compare.abort === controller) view.compare.abort = null;
-        }
-    }
-
-    // Re-compare when connection fields change.
-    ['baseUrl', 'username', 'password'].forEach(id => {
-        $(id).addEventListener('change', () => scheduleCompare(importView));
-    });
-
-    // ---- import ----
-    async function startImport(view, opts) {
-        const items = view.items();
-        if (!items.length) { appendLog(t(opts.noItemsKey || 'log.noArchives')); return; }
-        const creds = view.creds();
-        const target = (creds.baseUrl || '').trim() || '?';
-        const overrides = items.filter(a => a.endpoint === 'assets'
-            && Object.keys(dbOverridesPayload(a)).length > 0);
-        if (overrides.length) {
-            const lines = [];
-            overrides.forEach(a => {
-                archiveSourceDbs(a).forEach(src => {
-                    const ov = a.dbOverrides[src.uuid];
-                    if (ov && ov.databaseUuid) {
-                        lines.push(`${src.name || short(src.uuid)} → ${short(ov.databaseUuid)}`);
-                    }
-                });
-            });
-            if (!confirm(t('import.overrideConfirm', {list: lines.join('; ')}))) return;
-        }
-        if (!opts.confirm({count: items.length, target})) return;
-        const body = {
-            baseUrl: creds.baseUrl,
-            username: creds.username,
-            password: creds.password || '',
-            profile: creds.profile || null,
-            archives: archivesPayload(view),
-            lang: SII18n.getLang()
-        };
-
-        const btn = $(view.buttonId);
-        btn.disabled = true;
-        resetLiveLog();
-        showLiveLog();
-        setViewStatus(view, 'import.queuing');
-        try {
-            const res = await api('/api/import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-            if (!res.ok) {
-                appendLog(t('log.importError', {error: await errorText(res)}));
-                btn.disabled = false;
-                setViewStatus(view, null);
-                return;
-            }
-            const data = await res.json();
-            pollJobs(data.jobIds || [], view);
-        } catch (e) {
-            appendLog(t('log.requestError', {error: e}));
-            btn.disabled = false;
-            setViewStatus(view, null);
-        }
-    }
-
-    $('importBtn').onclick = () => startImport(importView, {
-        noItemsKey: 'log.noArchives',
-        confirm: params => confirm(t('import.confirm', params))
-    });
-
-    function pollJobs(jobIds, view = importView) {
-        const btn = $(view.buttonId);
-        if (!jobIds.length) { btn.disabled = false; return; }
-        const since = {};
-        const done = {};
-        jobIds.forEach(id => since[id] = 0);
-        setViewStatus(view, 'import.inQueue', {count: jobIds.length});
-        async function tick() {
-            for (const id of jobIds) {
-                if (done[id]) continue;
-                try {
-                    const res = await api('/api/jobs/' + id + '?since=' + since[id]);
-                    if (!res.ok) continue;
-                    const j = await res.json();
-                    appendLiveLog(j.log || []);
-                    since[id] = j.totalLines;
-                    if (j.finished) {
-                        done[id] = true;
-                        const jobName = j.fileName || id;
-                        if (j.status === 'DONE') {
-                            appendLog(t('log.jobDone', {name: jobName, status: jobStatusLabel('DONE')}));
-                        } else {
-                            appendLog(t('log.jobFailed', {
-                                name: jobName,
-                                status: jobStatusLabel(j.status),
-                                error: j.error ? ': ' + j.error : ''
-                            }));
-                        }
-                    }
-                } catch (e) { /* retry on next tick */ }
-            }
-            const finishedCount = Object.keys(done).length;
-            setViewStatus(view, 'import.finishedCount', {done: finishedCount, total: jobIds.length});
-            if (finishedCount < jobIds.length) {
-                setTimeout(tick, 1000);
-            } else {
-                btn.disabled = false;
-                loadHistory();
-                if (view.items().length) runCompare(view);
-            }
-        }
-        tick();
-    }
-
-    // ---- history ----
-    async function loadHistory() {
-        const res = await api('/api/jobs?limit=50');
-        const jobs = await res.json();
-        historyJobs = Array.isArray(jobs) ? jobs : [];
-        renderHistory();
-    }
-
-    function renderHistory() {
-        const tbody = document.querySelector('#histTable tbody');
-        if (!tbody) return;
-        tbody.innerHTML = '';
-        historyJobs.forEach(j => {
-            const tr = document.createElement('tr');
-            const target = j.targetName || '—';
-            const targetShort = target.length > 48 ? target.slice(0, 45) + '...' : target;
-            tr.innerHTML = '<td>' + esc(j.createdAt || '') + '</td>' +
-                '<td><span class="badge b-' + esc(j.status) + '">' + esc(jobStatusLabel(j.status)) + '</span></td>' +
-                '<td title="' + esc(target) + '">' + esc(targetShort) + '</td>' +
-                '<td>' + esc(j.fileName || '—') + '</td>' +
-                '<td>' + esc(epLabel(j.endpoint || 'assets')) + '</td>' +
-                '<td>' + esc(j.baseUrl || '') + '</td>';
-            const td = document.createElement('td');
-            td.className = 'hist-actions';
-            const actionsBtn = document.createElement('button');
-            actionsBtn.type = 'button';
-            actionsBtn.className = 'menu-toggle';
-            actionsBtn.textContent = '⋯';
-            actionsBtn.title = t('history.actions');
-            actionsBtn.setAttribute('aria-label', t('history.actions'));
-            actionsBtn.setAttribute('aria-haspopup', 'menu');
-            actionsBtn.setAttribute('aria-expanded', 'false');
-            actionsBtn.onclick = e => { e.stopPropagation(); openHistMenu(j, actionsBtn); };
-            td.appendChild(actionsBtn);
-            tr.appendChild(td);
-            tbody.appendChild(tr);
-        });
-    }
-
-    // ---- history actions menu ----
-    function closeHistMenu() {
-        const menu = $('histMenu');
-        menu.hidden = true;
-        if (histMenuBtn) histMenuBtn.setAttribute('aria-expanded', 'false');
-        histMenuJob = null;
-        histMenuBtn = null;
-    }
-
-    function setMenuItem(action, disabled, title) {
-        const btn = $('histMenu').querySelector('button[data-action="' + action + '"]');
-        if (!btn) return;
-        btn.disabled = !!disabled;
-        btn.title = title || '';
-    }
-
-    function openHistMenu(job, btn) {
-        const menu = $('histMenu');
-        if (histMenuBtn === btn && !menu.hidden) {
-            closeHistMenu();
-            return;
-        }
-        closeHistMenu();
-        histMenuJob = job;
-        histMenuBtn = btn;
-        btn.setAttribute('aria-expanded', 'true');
-        const active = job.status === 'QUEUED' || job.status === 'RUNNING';
-        const hasArchive = !!job.archiveAvailable;
-        const hasSource = !!job.sourceAvailable;
-        setMenuItem('retry', active || !hasArchive,
-            active ? t('history.menu.retryActive') : (!hasArchive ? t('history.menu.archiveRemoved') : ''));
-        setMenuItem('download', !hasArchive, hasArchive ? '' : t('history.menu.archiveRemoved'));
-        setMenuItem('downloadSource', !hasSource, hasSource ? '' : t('history.menu.sourceMissing'));
-        setMenuItem('reuse', !hasSource, hasSource ? '' : t('history.menu.sourceMissing'));
-        menu.hidden = false;
-        const rect = btn.getBoundingClientRect();
-        const mw = menu.offsetWidth;
-        const mh = menu.offsetHeight;
-        let left = Math.max(8, Math.min(rect.right - mw, window.innerWidth - mw - 8));
-        let top = rect.bottom + 4;
-        if (top + mh > window.innerHeight - 8) {
-            top = Math.max(8, rect.top - mh - 4);
-        }
-        menu.style.left = left + 'px';
-        menu.style.top = top + 'px';
-    }
-
-    $('histMenu').addEventListener('click', e => {
-        const item = e.target.closest('button[data-action]');
-        if (!item || item.disabled || !histMenuJob) return;
-        const job = histMenuJob;
-        const action = item.dataset.action;
-        closeHistMenu();
-        if (action === 'log') showJobLog(job.id);
-        else if (action === 'retry') retryJob(job.id);
-        else if (action === 'download') downloadJobFile(job.id, 'archive');
-        else if (action === 'downloadSource') downloadJobFile(job.id, 'source');
-        else if (action === 'reuse') reuseJob(job.id);
-    });
-    document.addEventListener('click', e => {
-        if (!$('histMenu').hidden
-            && !e.target.closest('#histMenu')
-            && !e.target.closest('.menu-toggle')) {
-            closeHistMenu();
-        }
-    });
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && !$('histMenu').hidden) closeHistMenu();
-    });
-    window.addEventListener('resize', closeHistMenu);
-    window.addEventListener('scroll', closeHistMenu);
-
-    async function downloadJobFile(id, kind) {
-        try {
-            const res = await api('/api/jobs/' + id + '/' + kind);
-            if (!res.ok) {
-                appendLog(t('log.downloadError', {error: await errorText(res)}));
-                return;
-            }
-            const blob = await res.blob();
-            let name = 'job-' + id + '.zip';
-            const cd = res.headers.get('content-disposition') || '';
-            const m = /filename="?([^";]+)"?/i.exec(cd);
-            if (m) {
-                try { name = decodeURIComponent(m[1]); } catch (err) { name = m[1]; }
-            }
-            saveBlob(blob, name);
-        } catch (e) {
-            appendLog(t('log.requestError', {error: e}));
-        }
-    }
-
-    async function reuseJob(id) {
-        try {
-            const res = await api('/api/jobs/' + id + '/reuse', { method: 'POST' });
-            if (!res.ok) {
-                appendLog(t('log.reuseError', {error: await errorText(res)}));
-                return;
-            }
-            const p = await res.json();
-            const a = makeArchive(p);
-            archives.push(a);
-            $('archives').appendChild(buildArchiveCard(importView, a));
-            appendLog(t('log.archiveReused', {name: p.fileName || ''}));
-            const cards = $('archives').querySelectorAll('.archive-card');
-            if (cards.length) cards[cards.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
-            scheduleCompare(importView);
-        } catch (e) {
-            appendLog(t('log.requestError', {error: e}));
-        }
-    }
-
-    async function showJobLog(id) {
-        const viewKey = 'job:' + id;
-        logView = viewKey;
-        logTitleKey = 'log.jobLoading';
-        logTitleParams = { id };
-        logFileName = 'job-' + id + '.log';
-        logLoading = true;
-        updateLogControls();
-        try {
-            const res = await api('/api/jobs/' + id + '?since=0');
-            const j = await res.json();
-            if (logView !== viewKey) return;
-            logTitleKey = 'log.jobTitle';
-            logTitleParams = { id, status: j.status };
-            logLoading = false;
-            setLogDisplayLines(j.log || [], {scrollBottom: true});
-            setStatusFn(() => t('history.jobStatus', {id, status: jobStatusLabel(j.status)}));
-        } catch (e) {
-            if (logView !== viewKey) return;
-            setLogDisplayLines([t('log.jobLogLoadError', {error: e})], {scrollBottom: true});
-        }
-    }
-
-    function retryJob(id) {
-        (async () => {
-            const res = await api('/api/jobs/' + id + '/retry', { method: 'POST' });
-            if (!res.ok) { appendLog(t('log.retryError', {error: await errorText(res)})); return; }
-            const data = await res.json();
-            resetLiveLog();
-            showLiveLog();
-            appendLog(t('log.jobRetried', {id: data.jobId}));
-            pollJobs([data.jobId]);
-        })();
-    }
-
-    // ---- transfer tab ----
-    function fillTransferSelect(id, current) {
-        const sel = $(id);
-        sel.innerHTML = '';
-        const empty = document.createElement('option');
-        empty.value = '';
-        empty.textContent = t('transfer.profilePlaceholder');
-        sel.appendChild(empty);
-        profilesCache.forEach(p => {
-            const opt = document.createElement('option');
-            opt.value = p.name;
-            opt.textContent = p.name;
-            sel.appendChild(opt);
-        });
-        if (current && profilesCache.some(p => p.name === current)) {
-            sel.value = current;
-        } else {
-            sel.value = '';
-        }
-        return sel.value;
-    }
-
-    function populateTransferProfileSelects() {
-        const prevSource = transferSource;
-        transferSource = fillTransferSelect('transferSourceProfile', transferSource);
-        transferTarget = fillTransferSelect('transferTargetProfile', transferTarget);
-        if (prevSource !== transferSource) {
-            transferCatalog = [];
-            transferCatalogTotal = 0;
-            transferCatalogPage = 0;
-            transferCatalogSelected.clear();
-            setTransferCatalogHint(transferSource ? null : { key: 'transfer.needSource' });
-            renderTransferCatalog();
-        }
-    }
-
-    function setTransferCatalogHint(state) {
-        transferCatalogHint = state || null;
-        refreshTransferCatalogHint();
-    }
-    function refreshTransferCatalogHint() {
-        const el = $('transferCatalogHint');
-        if (!el) return;
-        if (!transferCatalogHint) { el.textContent = ''; return; }
-        if (transferCatalogHint.text !== undefined) { el.textContent = transferCatalogHint.text; return; }
-        el.textContent = t(transferCatalogHint.key, transferCatalogHint.params || undefined);
-    }
-
-    function transferIsAdded(id) {
-        return transferItems.some(x => String(x.dashboardId) === String(id));
-    }
-
-    function renderTransferCatalog() {
-        const root = $('transferCatalog');
-        if (!root) return;
-        const bulk = $('transferBulkRow');
-        const more = $('transferMoreRow');
-        if (!transferCatalog.length) {
-            root.innerHTML = '';
-            bulk.hidden = true;
-            more.hidden = true;
-            return;
-        }
-        const visibleSelectable = transferCatalog.filter(it => !transferIsAdded(it.id));
-        root.innerHTML = '<div class="cat-list">' + transferCatalog.map(it => {
-            const id = String(it.id);
-            const added = transferIsAdded(it.id);
-            const checked = transferCatalogSelected.has(id) && !added;
-            const meta = [];
-            if (it.uuid) meta.push(it.uuid);
-            if (it.status) meta.push(it.status);
-            if (it.changedOn) meta.push(it.changedOn);
-            if (it.owners && it.owners.length) meta.push(it.owners.join(', '));
-            return `<div class="cat-row${added ? ' added' : ''}" data-id="${esc(id)}">
-                <input type="checkbox" data-role="catalogPick" data-id="${esc(id)}"${checked ? ' checked' : ''}${added ? ' disabled' : ''}>
-                <span class="cat-title" title="${esc(it.title || '')}">${esc(it.title || it.uuid || id)}
-                    <div class="sub">${esc(meta.join(' · '))}</div></span>
-                <button type="button" class="mini" data-role="catalogAdd" data-id="${esc(id)}"${added ? ' disabled' : ''}>${esc(added ? t('transfer.added') : t('transfer.add'))}</button>
-            </div>`;
-        }).join('') + '</div>';
-        bulk.hidden = false;
-        $('transferSelectAll').checked = visibleSelectable.length > 0
-            && visibleSelectable.every(it => transferCatalogSelected.has(String(it.id)));
-        $('transferAddSelected').disabled = !visibleSelectable.some(it => transferCatalogSelected.has(String(it.id)));
-        more.hidden = !(transferCatalog.length < transferCatalogTotal);
-    }
-
-    async function loadTransferCatalog(reset) {
-        const creds = transferSourceCreds();
-        if (!creds.profile) {
-            if (reset) {
-                transferCatalog = [];
-                transferCatalogTotal = 0;
-                transferCatalogPage = 0;
-                transferCatalogSelected.clear();
-                renderTransferCatalog();
-            }
-            setTransferCatalogHint({ key: 'transfer.needSource' });
-            return;
-        }
-        const page = reset ? 1 : transferCatalogPage + 1;
-        const seq = ++transferCatalogSeq;
-        setTransferCatalogHint({ key: 'transfer.loading' });
-        try {
-            const res = await api('/api/source/dashboards', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    baseUrl: creds.baseUrl,
-                    username: creds.username,
-                    password: creds.password || '',
-                    profile: creds.profile || null,
-                    search: $('transferSearch').value.trim(),
-                    page,
-                    pageSize: 50
-                })
-            });
-            if (seq !== transferCatalogSeq) return;
-            if (!res.ok) {
-                const err = await errorText(res);
-                if (reset) {
-                    transferCatalog = [];
-                    transferCatalogTotal = 0;
-                }
-                setTransferCatalogHint({ text: t('log.transferCatalogError', { error: err }) });
-                renderTransferCatalog();
-                appendLog(t('log.transferCatalogError', { error: err }));
-                return;
-            }
-            const data = await res.json();
-            if (seq !== transferCatalogSeq) return;
-            const items = Array.isArray(data.items) ? data.items : [];
-            if (reset) {
-                transferCatalog = items;
-                transferCatalogSelected.clear();
-            } else {
-                const known = new Set(transferCatalog.map(x => String(x.id)));
-                items.forEach(it => { if (!known.has(String(it.id))) transferCatalog.push(it); });
-            }
-            transferCatalogPage = page;
-            transferCatalogTotal = data.total != null ? data.total : transferCatalog.length;
-            setTransferCatalogHint(transferCatalogTotal === 0
-                ? { key: 'transfer.notFound' }
-                : { key: 'transfer.found', params: { total: transferCatalogTotal } });
-            renderTransferCatalog();
-        } catch (e) {
-            if (seq !== transferCatalogSeq) return;
-            if (reset) {
-                transferCatalog = [];
-                transferCatalogTotal = 0;
-            }
-            setTransferCatalogHint({ text: t('log.transferCatalogError', { error: e }) });
-            renderTransferCatalog();
-            appendLog(t('log.transferCatalogError', { error: e }));
-        }
-    }
-
-    function clearTransferQueue() {
-        transferItems = [];
-        transferExportQueue = [];
-        resetCompare(transferView);
-        renderTransferQueue();
-        renderTransferCatalog();
-    }
-
-    function enqueueDashboard(item) {
-        if (!item || transferIsAdded(item.id)) return;
-        const entry = {
-            dashboardId: item.id,
-            uuid: item.uuid || '',
-            sourceTitle: item.title || item.uuid || String(item.id),
-            status: 'pending',
-            error: null
-        };
-        transferItems.push(entry);
-        transferExportQueue.push(entry);
-        renderTransferQueue();
-        renderTransferCatalog();
-        pumpTransferExports();
-    }
-
-    function pumpTransferExports() {
-        while (transferExportActive < 3 && transferExportQueue.length) {
-            const entry = transferExportQueue.shift();
-            if (!transferItems.includes(entry) || entry.status !== 'pending') continue;
-            transferExportActive++;
-            exportTransferEntry(entry).finally(() => {
-                transferExportActive--;
-                pumpTransferExports();
-            });
-        }
-    }
-
-    async function exportTransferEntry(entry) {
-        entry.status = 'loading';
-        entry.error = null;
-        renderTransferQueue();
-        const creds = transferSourceCreds();
-        try {
-            const res = await api('/api/source/export', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    baseUrl: creds.baseUrl,
-                    username: creds.username,
-                    password: creds.password || '',
-                    profile: creds.profile || null,
-                    id: entry.dashboardId
-                })
-            });
-            if (!res.ok) {
-                throw new Error(await errorText(res));
-            }
-            const preview = await res.json();
-            if (!transferItems.includes(entry)) return;
-            const a = makeArchive(preview);
-            a.dashboardId = entry.dashboardId;
-            a.uuid = entry.uuid;
-            a.sourceTitle = entry.sourceTitle;
-            const idx = transferItems.indexOf(entry);
-            transferItems[idx] = a;
-            renderTransferQueue();
-            renderTransferCatalog();
-            scheduleCompare(transferView, 0);
-        } catch (e) {
-            if (!transferItems.includes(entry)) return;
-            entry.status = 'error';
-            entry.error = (e && e.message) ? e.message : String(e);
-            renderTransferQueue();
-            appendLog(t('log.transferExportError', { name: entry.sourceTitle, error: entry.error }));
-        }
-    }
-
-    function refreshTransferArchive(a) {
-        const idx = transferItems.indexOf(a);
-        if (idx < 0) return;
-        const entry = {
-            dashboardId: a.dashboardId,
-            uuid: a.uuid,
-            sourceTitle: a.sourceTitle,
-            status: 'pending',
-            error: null
-        };
-        transferItems[idx] = entry;
-        transferExportQueue.push(entry);
-        renderTransferQueue();
-        renderTransferCatalog();
-        pumpTransferExports();
-        scheduleCompare(transferView, 0);
-    }
-
-    function renderTransferQueue() {
-        const root = $('transferQueue');
-        if (!root) return;
-        root.innerHTML = '';
-        if (!transferItems.length) {
-            root.innerHTML = '<div class="hint transfer-queue-empty">' + esc(t('transfer.queueEmpty')) + '</div>';
-        } else {
-            transferItems.forEach(entry => {
-                if (entry.preview) {
-                    root.appendChild(buildArchiveCard(transferView, entry));
-                    return;
-                }
-                const card = document.createElement('div');
-                card.className = 'card archive-card';
-                card.dataset.dashboardId = String(entry.dashboardId);
-                if (entry.status === 'error') {
-                    card.innerHTML = `<div class="arc-head">
-                        <span class="name">${esc(entry.sourceTitle)}</span>
-                        <span class="hint" style="color:var(--warn-text)">${esc(t('transfer.exportError'))}: ${esc(entry.error || '')}</span>
-                        <button type="button" class="mini" data-role="retryExport" title="${esc(t('transfer.retry'))}">↻</button>
-                        <button type="button" class="mini" data-role="removeTransfer">✕</button>
-                    </div>`;
-                } else {
-                    card.innerHTML = `<div class="arc-head">
-                        <span class="name">${esc(entry.sourceTitle)}</span>
-                        <span class="hint"><span class="spinner"></span>${esc(t('transfer.exporting'))}</span>
-                        <button type="button" class="mini" data-role="removeTransfer">✕</button>
-                    </div>`;
-                }
-                root.appendChild(card);
-            });
-        }
-        const pending = transferItems.some(x => !x.preview && (x.status === 'pending' || x.status === 'loading'));
-        const ready = transferItems.some(x => x.preview);
-        const btn = $('transferBtn');
-        if (btn) btn.disabled = pending || !ready;
-    }
-
-    function findTransferEntryByCard(cardEl) {
-        const id = cardEl && cardEl.dataset.dashboardId;
-        return transferItems.find(x => !x.preview && String(x.dashboardId) === String(id));
-    }
-
-    $('transferQueue').addEventListener('click', e => {
-        const retry = e.target.closest('button[data-role="retryExport"]');
-        if (retry) {
-            const cardEl = retry.closest('[data-dashboard-id]');
-            const entry = findTransferEntryByCard(cardEl);
-            if (entry) {
-                entry.status = 'pending';
-                entry.error = null;
-                transferExportQueue.push(entry);
-                renderTransferQueue();
-                pumpTransferExports();
-            }
-            return;
-        }
-        const remove = e.target.closest('button[data-role="removeTransfer"]');
-        if (remove) {
-            const cardEl = remove.closest('[data-dashboard-id]');
-            const entry = findTransferEntryByCard(cardEl);
-            if (entry) {
-                transferItems = transferItems.filter(x => x !== entry);
-                transferExportQueue = transferExportQueue.filter(x => x !== entry);
-                renderTransferQueue();
-                renderTransferCatalog();
-                refreshCompareAfterArchivesChange(transferView);
-            }
-            return;
-        }
-        handleArchiveClick(transferView, e);
-    });
-    $('transferQueue').addEventListener('change', e => handleArchiveChange(transferView, e));
-
-    $('transferSourceProfile').addEventListener('change', e => {
-        const next = e.target.value;
-        if (next !== transferSource && transferItems.length) {
-            if (!confirm(t('transfer.sourceChangeConfirm'))) {
-                e.target.value = transferSource;
-                return;
-            }
-        }
-        transferSource = next;
-        transferCatalog = [];
-        transferCatalogTotal = 0;
-        transferCatalogPage = 0;
-        transferCatalogSelected.clear();
-        clearTransferQueue();
-        if (transferSource) {
-            loadTransferCatalog(true);
-        } else {
-            setTransferCatalogHint({ key: 'transfer.needSource' });
-        }
-    });
-
-    $('transferTargetProfile').addEventListener('change', e => {
-        transferTarget = e.target.value;
-        transferView.targetDbs = [];
-        transferView.targetDbsAttemptedKey = '';
-        transferView.targetDbsLoadedKey = '';
-        transferView.targetDbsSeq++;
-        transferItems.forEach(a => { if (a.preview) a.compareStatus = {}; });
-        renderTransferQueue();
-        scheduleCompare(transferView, 0);
-    });
-
-    $('transferSearch').addEventListener('input', () => {
-        if (transferCatalogTimer) clearTimeout(transferCatalogTimer);
-        transferCatalogTimer = setTimeout(() => {
-            transferCatalogTimer = null;
-            loadTransferCatalog(true);
-        }, 450);
-    });
-    $('transferSearch').addEventListener('keydown', e => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            if (transferCatalogTimer) { clearTimeout(transferCatalogTimer); transferCatalogTimer = null; }
-            loadTransferCatalog(true);
-        }
-    });
-    $('transferLoadBtn').onclick = () => loadTransferCatalog(true);
-    $('transferMoreBtn').onclick = () => loadTransferCatalog(false);
-
-    $('transferCatalog').addEventListener('click', e => {
-        const btn = e.target.closest('button[data-role="catalogAdd"]');
-        if (!btn) return;
-        const item = transferCatalog.find(x => String(x.id) === btn.dataset.id);
-        if (item) {
-            transferCatalogSelected.delete(btn.dataset.id);
-            enqueueDashboard(item);
-        }
-    });
-    $('transferCatalog').addEventListener('change', e => {
-        const cb = e.target.closest('input[data-role="catalogPick"]');
-        if (!cb) return;
-        if (cb.checked) transferCatalogSelected.add(cb.dataset.id);
-        else transferCatalogSelected.delete(cb.dataset.id);
-        $('transferSelectAll').checked = transferCatalog.length > 0
-            && transferCatalog.filter(it => !transferIsAdded(it.id))
-                .every(it => transferCatalogSelected.has(String(it.id)));
-        $('transferAddSelected').disabled = !transferCatalog.some(it =>
-            !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
-    });
-    $('transferSelectAll').addEventListener('change', e => {
-        const checked = e.target.checked;
-        transferCatalog.forEach(it => {
-            if (transferIsAdded(it.id)) return;
-            const id = String(it.id);
-            if (checked) transferCatalogSelected.add(id);
-            else transferCatalogSelected.delete(id);
-        });
-        renderTransferCatalog();
-    });
-    $('transferAddSelected').addEventListener('click', () => {
-        const toAdd = transferCatalog.filter(it =>
-            !transferIsAdded(it.id) && transferCatalogSelected.has(String(it.id)));
-        toAdd.forEach(it => {
-            transferCatalogSelected.delete(String(it.id));
-            enqueueDashboard(it);
-        });
-    });
-
-    $('transferBtn').onclick = () => {
-        if (!transferTarget) { appendLog(t('transfer.needTarget')); return; }
-        if (transferItems.some(x => !x.preview && (x.status === 'pending' || x.status === 'loading'))) {
-            appendLog(t('log.transferWaitExport'));
-            return;
-        }
-        startImport(transferView, {
-            noItemsKey: 'transfer.noReady',
-            confirm: params => confirm(t('transfer.confirm', params))
-        });
-    };
-
-    function showTab(tab) {
-        activeTab = tab === 'transfer' ? 'transfer' : 'import';
-        $('importTab').hidden = activeTab !== 'import';
-        $('transferTab').hidden = activeTab !== 'transfer';
-        $('tabImportBtn').classList.toggle('active', activeTab === 'import');
-        $('tabTransferBtn').classList.toggle('active', activeTab === 'transfer');
-        if (activeTab === 'transfer') {
-            populateTransferProfileSelects();
-            renderTransferQueue();
-            renderTransferCatalog();
-            if (transferItems.some(x => x.preview)) scheduleCompare(transferView, 0);
-        }
-    }
-    $('tabImportBtn').onclick = () => showTab('import');
-    $('tabTransferBtn').onclick = () => showTab('transfer');
-
-    // ---- logout ----
-    $('logoutBtn').onclick = async () => {
-        await fetch('/logout', { method: 'POST', headers: authHeaders() });
-        location.href = '/login.html';
-    };
-
-    SII18n.applyI18n(document);
-    updateHeaderControls();
-    setProfileExpanded(true, false);
-    updateProfileHint();
-    loadVersion();
-    loadProfiles();
-    loadHistory();
-</script>
+    <div class="dialog__body dialog__body--pre" data-role="confirmMessage"></div>
+    <div class="dialog__footer">
+        <button type="button" class="btn" data-role="confirmCancel" data-i18n="common.cancel">Отмена</button>
+        <button type="button" class="btn btn-primary" data-role="confirmOk" data-i18n="common.confirm">Подтвердить</button>
+    </div>
+</dialog>
+
+<dialog id="changelogModal" class="dialog dialog-lg" aria-labelledby="changelogTitle">
+    <div class="dialog__header">
+        <div>
+            <div class="dialog__title" id="changelogTitle" data-i18n="changelog.title">Что изменилось</div>
+            <div class="hint" id="changelogSub"></div>
+        </div>
+        <button type="button" id="changelogClose" class="btn btn-ghost btn-sm btn-icon" aria-label="Закрыть" data-i18n-aria-label="changelog.close">
+            <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-x"></use></svg>
+        </button>
+    </div>
+    <div id="changelogBody" class="dialog__body"></div>
+    <div class="changelog-footer">
+        <a href="https://github.com/Kekbaber/superset-importer" target="_blank" rel="noopener" data-i18n="changelog.github">Исходный код и релизы на GitHub</a>
+    </div>
+</dialog>
+
+<script type="module" src="/assets/js/app.js"></script>
 </body>
 </html>
