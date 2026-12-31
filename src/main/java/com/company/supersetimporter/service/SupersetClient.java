@@ -69,6 +69,19 @@ public class SupersetClient {
         }
     }
 
+    private HttpResponse<byte[]> sendBytes(HttpRequest request) throws Exception {
+        try {
+            return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (java.net.http.HttpTimeoutException e) {
+            throw new RuntimeException("Superset request timed out after "
+                    + requestTimeout.toSeconds() + " s: " + request.method() + " "
+                    + request.uri().getPath());
+        } catch (IOException e) {
+            throw new RuntimeException("Superset connection failed: "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
+
     public String login(String baseUrl, String username, String password) throws Exception {
         String body = MAPPER.writeValueAsString(Map.of(
                 "username", username,
@@ -379,6 +392,160 @@ public class SupersetClient {
         result.sort(Comparator.comparing(
                 m -> m.getOrDefault("name", "").toLowerCase(java.util.Locale.ROOT)));
         return result;
+    }
+
+    // ---------------------------------------------------------------------
+    // Source server: dashboard catalog and export (profile -> profile transfer)
+    // ---------------------------------------------------------------------
+
+    private static final int MAX_EXPORT_BYTES = 200 * 1024 * 1024;
+
+    /**
+     * List dashboards visible to the user on the source Superset, with optional
+     * title search and paging. Returns only display-safe fields (no connection
+     * strings or credentials).
+     */
+    public Map<String, Object> listDashboards(String baseUrl, String token, String search,
+                                              int page, int pageSize) throws Exception {
+        int p = Math.max(1, page);
+        int size = Math.max(1, Math.min(pageSize, 100));
+        StringBuilder q = new StringBuilder();
+        // Superset's REST API treats the `page` query parameter as zero-based,
+        // while our own API is 1-based (first page = 1).
+        q.append("(page:").append(p - 1).append(",page_size:").append(size);
+        String term = search == null ? "" : search.trim();
+        if (!term.isEmpty()) {
+            q.append(",filters:!((col:dashboard_title,opr:ct,value:'")
+                    .append(risonString(term)).append("'))");
+        }
+        q.append(",order_column:dashboard_title,order_direction:asc)");
+        String path = "/api/v1/dashboard/?q="
+                + java.net.URLEncoder.encode(q.toString(), StandardCharsets.UTF_8);
+        JsonNode root = getJson(baseUrl, token, path, false);
+        List<Map<String, Object>> items = new ArrayList<>();
+        JsonNode list = root == null ? null : root.path("result");
+        if (list != null && list.isArray()) {
+            for (JsonNode db : list) {
+                if (db == null || !db.hasNonNull("id")) {
+                    continue;
+                }
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", db.get("id").asLong());
+                item.put("uuid", db.hasNonNull("uuid") ? db.get("uuid").asText() : "");
+                item.put("title", db.hasNonNull("dashboard_title")
+                        ? db.get("dashboard_title").asText() : "");
+                String status = jsonText(db, "status");
+                if (status.isEmpty()) {
+                    status = db.hasNonNull("published")
+                            ? (db.get("published").asBoolean() ? "published" : "draft") : "";
+                }
+                item.put("status", status);
+                String changedOn = jsonText(db, "changed_on");
+                if (changedOn.isEmpty()) {
+                    changedOn = jsonText(db, "changed_on_delta_humanized");
+                }
+                item.put("changedOn", changedOn);
+                item.put("tags", jsonNameList(db.get("tags"), "name"));
+                item.put("owners", jsonOwnerList(db.get("owners")));
+                items.add(item);
+            }
+        }
+        long total = root != null && root.hasNonNull("count") ? root.get("count").asLong() : items.size();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("total", total);
+        result.put("page", p);
+        result.put("pageSize", size);
+        return result;
+    }
+
+    private static String jsonText(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return "";
+        }
+        JsonNode value = node.get(field);
+        if (value.isTextual()) {
+            return value.asText();
+        }
+        if (value.isObject() && value.hasNonNull("value")) {
+            return value.get("value").asText();
+        }
+        return value.isValueNode() ? value.asText() : "";
+    }
+
+    private static List<String> jsonNameList(JsonNode arr, String field) {
+        List<String> out = new ArrayList<>();
+        if (arr == null || !arr.isArray()) {
+            return out;
+        }
+        for (JsonNode n : arr) {
+            String name = n.isTextual() ? n.asText() : jsonText(n, field);
+            if (!name.isEmpty()) {
+                out.add(name);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> jsonOwnerList(JsonNode arr) {
+        List<String> out = new ArrayList<>();
+        if (arr == null || !arr.isArray()) {
+            return out;
+        }
+        for (JsonNode n : arr) {
+            if (n.isTextual()) {
+                if (!n.asText().isEmpty()) {
+                    out.add(n.asText());
+                }
+                continue;
+            }
+            String name = jsonText(n, "username");
+            if (name.isEmpty()) {
+                name = jsonText(n, "name");
+            }
+            if (name.isEmpty()) {
+                String first = jsonText(n, "first_name");
+                String last = jsonText(n, "last_name");
+                name = (first + " " + last).trim();
+            }
+            if (!name.isEmpty()) {
+                out.add(name);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Download a single dashboard export archive from the source Superset.
+     * The response must be a ZIP (JSON error payloads from Superset are turned
+     * into a readable exception instead of being stored as an archive).
+     */
+    public byte[] exportDashboardZip(String baseUrl, String token, long dashboardId) throws Exception {
+        // /api/v1/dashboard/export/ expects a RISON array of integer ids: !(42) -> [42].
+        String q = "!(" + dashboardId + ")";
+        String path = "/api/v1/dashboard/export/?q="
+                + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
+        HttpResponse<byte[]> resp = sendBytes(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(base(baseUrl) + path))
+                        .timeout(requestTimeout)
+                        .header("Authorization", "Bearer " + token)
+                        .GET()
+                        .build());
+        byte[] body = resp.body() == null ? new byte[0] : resp.body();
+        if (resp.statusCode() != 200) {
+            throw new RuntimeException("export failed (" + resp.statusCode() + "): "
+                    + preview(new String(body, StandardCharsets.UTF_8)));
+        }
+        if (body.length < 4 || body[0] != 'P' || body[1] != 'K') {
+            throw new RuntimeException("export failed: response is not a ZIP archive: "
+                    + preview(new String(body, StandardCharsets.UTF_8)));
+        }
+        if (body.length > MAX_EXPORT_BYTES) {
+            throw new RuntimeException("export failed: archive is too large ("
+                    + body.length + " bytes, limit " + MAX_EXPORT_BYTES + ")");
+        }
+        return body;
     }
 
     private static String base(String baseUrl) {

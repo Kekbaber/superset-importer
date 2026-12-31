@@ -4,12 +4,16 @@ import com.company.supersetimporter.model.ArchivePreview;
 import com.company.supersetimporter.model.CompareRequest;
 import com.company.supersetimporter.model.ImportRequest;
 import com.company.supersetimporter.model.Profile;
+import com.company.supersetimporter.model.SourceDashboardsRequest;
+import com.company.supersetimporter.model.SourceExportRequest;
 import com.company.supersetimporter.service.ArchiveService;
 import com.company.supersetimporter.service.CompareService;
 import com.company.supersetimporter.service.ImportQueueService;
 import com.company.supersetimporter.service.ProfileStore;
+import com.company.supersetimporter.service.SourceTransferService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
@@ -54,6 +58,7 @@ public class ImporterController {
     private final ImportQueueService queue;
     private final ArchiveService archiveService;
     private final CompareService compareService;
+    private final SourceTransferService sourceTransferService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final ConcurrentHashMap<String, CompletableFuture<List<Map<String, Object>>>> inflightCompares =
             new ConcurrentHashMap<>();
@@ -63,10 +68,19 @@ public class ImporterController {
 
     public ImporterController(ProfileStore profileStore, ImportQueueService queue,
                               ArchiveService archiveService, CompareService compareService) {
+        this(profileStore, queue, archiveService, compareService,
+                new SourceTransferService(archiveService, 15, 180));
+    }
+
+    @Autowired
+    public ImporterController(ProfileStore profileStore, ImportQueueService queue,
+                              ArchiveService archiveService, CompareService compareService,
+                              SourceTransferService sourceTransferService) {
         this.profileStore = profileStore;
         this.queue = queue;
         this.archiveService = archiveService;
         this.compareService = compareService;
+        this.sourceTransferService = sourceTransferService;
     }
 
     @GetMapping("/api/version")
@@ -109,6 +123,46 @@ public class ImporterController {
     @PostMapping(value = "/api/archives/preview", consumes = "multipart/form-data")
     public List<ArchivePreview> preview(@RequestParam("files") List<MultipartFile> files) {
         return archiveService.storeAndPreview(files);
+    }
+
+    // ---- source server (transfer tab) ----
+
+    @PostMapping("/api/source/dashboards")
+    public Map<String, Object> sourceDashboards(@RequestBody SourceDashboardsRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        String baseUrl = req.baseUrl == null ? "" : req.baseUrl.trim();
+        String username = req.username == null ? "" : req.username;
+        if (baseUrl.isBlank()) {
+            throw new IllegalArgumentException("base URL is required");
+        }
+        if (username.isBlank()) {
+            throw new IllegalArgumentException("username is required");
+        }
+        String password = resolvePassword(req.password, req.profile, baseUrl, username);
+        return sourceTransferService.listDashboards(baseUrl, username, password,
+                req.search, req.page, req.pageSize);
+    }
+
+    @PostMapping("/api/source/export")
+    public ArchivePreview sourceExport(@RequestBody SourceExportRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("request body is required");
+        }
+        if (req.id == null) {
+            throw new IllegalArgumentException("dashboard id is required");
+        }
+        String baseUrl = req.baseUrl == null ? "" : req.baseUrl.trim();
+        String username = req.username == null ? "" : req.username;
+        if (baseUrl.isBlank()) {
+            throw new IllegalArgumentException("base URL is required");
+        }
+        if (username.isBlank()) {
+            throw new IllegalArgumentException("username is required");
+        }
+        String password = resolvePassword(req.password, req.profile, baseUrl, username);
+        return sourceTransferService.exportDashboard(baseUrl, username, password, req.id);
     }
 
     @PostMapping("/api/superset/databases")
