@@ -281,10 +281,39 @@
 }
 
 .transfer-columns {
-    display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     gap: var(--space-4);
-    align-items: start;
+}
+
+.catalog-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 140px;
+    padding: 20px 16px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-md);
+    background: var(--panel-alt);
+    color: var(--muted);
+    font-size: var(--text-base);
+    text-align: center;
+}
+
+.catalog-state--error {
+    border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+    color: var(--err);
+}
+
+.catalog-state__text {
+    max-width: 560px;
+    line-height: 1.5;
+}
+
+.catalog-card .cat-list {
+    max-height: 520px;
 }
 
 .transfer-columns .card {
@@ -414,12 +443,6 @@ table.hist .hist-actions {
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1020px) {
-    .transfer-columns {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-
 @media (max-width: 760px) {
     .app-header__inner {
         padding: 0 16px;

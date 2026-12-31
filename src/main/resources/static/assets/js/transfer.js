@@ -1,7 +1,7 @@
 /* Transfer tab: source catalog, export queue and target transfer. */
 
 import { $, t, esc, icon, api, errorText, setButtonLabel } from './core.js';
-import { getProfiles } from './profile.js';
+import { getProfiles, getActiveProfile } from './profile.js';
 import { appendLog } from './log.js';
 import { toast, confirmDialog } from './ui.js';
 import {
@@ -22,6 +22,25 @@ let transferCatalogSeq = 0;
 let transferCatalogTimer = null;
 let transferCatalogSelected = new Set();
 let transferCatalogHint = null;
+let transferCatalogLoading = false;
+let transferTabActive = false;
+
+const SOURCE_STORAGE_KEY = 'supersetImporter.transferSource';
+
+function readStoredSource() {
+    try {
+        return localStorage.getItem(SOURCE_STORAGE_KEY) || '';
+    } catch (e) {
+        return '';
+    }
+}
+
+function storeSource(name) {
+    try {
+        if (name) localStorage.setItem(SOURCE_STORAGE_KEY, name);
+        else localStorage.removeItem(SOURCE_STORAGE_KEY);
+    } catch (e) { /* ignore */ }
+}
 
 function transferSourceCreds() {
     const p = getProfiles().find(x => x.name === transferSource);
@@ -94,6 +113,38 @@ function populateTransferProfileSelects() {
     }
 }
 
+function ensureSourceSelected() {
+    const profiles = getProfiles();
+    if (!profiles.length) return '';
+    if (transferSource && profiles.some(p => p.name === transferSource)) return transferSource;
+    let preferred = readStoredSource();
+    if (!preferred || !profiles.some(p => p.name === preferred)) {
+        const active = getActiveProfile();
+        if (active && profiles.some(p => p.name === active)) preferred = active;
+        else if (profiles.length === 1) preferred = profiles[0].name;
+        else preferred = '';
+    }
+    if (!preferred) return '';
+    transferSource = preferred;
+    fillTransferSelect('transferSourceProfile', transferSource);
+    storeSource(transferSource);
+    return transferSource;
+}
+
+function renderCatalogState(kind, message, retry) {
+    const root = $('transferCatalog');
+    if (!root) return;
+    const retryBtn = retry
+        ? `<button type="button" class="btn btn-sm" data-role="catalogRetry">${icon('refresh', 'icon-sm')}<span>${esc(t('transfer.retryLoad'))}</span></button>`
+        : '';
+    root.innerHTML = `<div class="catalog-state catalog-state--${kind}">
+        ${kind === 'loading' ? '<span class="spinner"></span>' : ''}
+        <div class="catalog-state__text">${esc(message)}</div>
+        ${retryBtn}
+    </div>`;
+    updateCatalogBulkUI();
+}
+
 function setTransferCatalogHint(state) {
     transferCatalogHint = state || null;
     refreshTransferCatalogHint();
@@ -116,9 +167,9 @@ function updateCatalogBulkUI() {
     const more = $('transferMoreRow');
     const countEl = $('transferCatalogCount');
     if (countEl) {
-        countEl.hidden = !(transferCatalogTotal > 0);
-        countEl.textContent = transferCatalogTotal > 0
-            ? t('transfer.foundBadge', { total: transferCatalogTotal })
+        countEl.hidden = !(transferCatalogTotal > 0 && transferCatalog.length > 0);
+        countEl.textContent = transferCatalogTotal > 0 && transferCatalog.length > 0
+            ? t('transfer.foundPage', { total: transferCatalogTotal, shown: transferCatalog.length })
             : '';
     }
     if (!bulk) return;
@@ -179,13 +230,21 @@ async function loadTransferCatalog(reset) {
             transferCatalogTotal = 0;
             transferCatalogPage = 0;
             transferCatalogSelected.clear();
-            renderTransferCatalog();
+            renderCatalogState('empty', t('transfer.needSource'), false);
         }
         setTransferCatalogHint({ key: 'transfer.needSource' });
         return;
     }
     const page = reset ? 1 : transferCatalogPage + 1;
     const seq = ++transferCatalogSeq;
+    transferCatalogLoading = true;
+    if (reset) {
+        transferCatalog = [];
+        transferCatalogTotal = 0;
+        transferCatalogPage = 0;
+        transferCatalogSelected.clear();
+        renderCatalogState('loading', t('transfer.loading'), false);
+    }
     setTransferCatalogHint({ key: 'transfer.loading' });
     try {
         const res = await api('/api/source/dashboards', {
@@ -207,9 +266,9 @@ async function loadTransferCatalog(reset) {
             if (reset) {
                 transferCatalog = [];
                 transferCatalogTotal = 0;
+                renderCatalogState('error', t('log.transferCatalogError', { error: err }), true);
             }
             setTransferCatalogHint({ text: t('log.transferCatalogError', { error: err }) });
-            renderTransferCatalog();
             appendLog(t('log.transferCatalogError', { error: err }));
             return;
         }
@@ -225,19 +284,31 @@ async function loadTransferCatalog(reset) {
         }
         transferCatalogPage = page;
         transferCatalogTotal = data.total != null ? data.total : transferCatalog.length;
-        setTransferCatalogHint(transferCatalogTotal === 0
-            ? { key: 'transfer.notFound' }
-            : { key: 'transfer.selectHint' });
+        if (transferCatalogTotal > 0 && transferCatalog.length === 0) {
+            const msg = t('transfer.catalogMismatch', { total: transferCatalogTotal });
+            setTransferCatalogHint({ text: msg });
+            renderCatalogState('error', msg, true);
+            appendLog(msg);
+            return;
+        }
+        if (transferCatalogTotal === 0) {
+            setTransferCatalogHint({ key: 'transfer.notFound' });
+            renderCatalogState('empty', t('transfer.notFound'), true);
+            return;
+        }
+        setTransferCatalogHint({ key: 'transfer.selectHint' });
         renderTransferCatalog();
     } catch (e) {
         if (seq !== transferCatalogSeq) return;
         if (reset) {
             transferCatalog = [];
             transferCatalogTotal = 0;
+            renderCatalogState('error', t('log.transferCatalogError', { error: e }), true);
         }
         setTransferCatalogHint({ text: t('log.transferCatalogError', { error: e }) });
-        renderTransferCatalog();
         appendLog(t('log.transferCatalogError', { error: e }));
+    } finally {
+        if (seq === transferCatalogSeq) transferCatalogLoading = false;
     }
 }
 
@@ -405,7 +476,20 @@ function findTransferEntryByCard(cardEl) {
 }
 
 export function initTransfer() {
-    document.addEventListener('importer:profiles-changed', () => populateTransferProfileSelects());
+    document.addEventListener('importer:profiles-changed', () => {
+        populateTransferProfileSelects();
+        if (!transferTabActive) return;
+        if (!transferItems.length) {
+            const before = transferSource;
+            const selected = ensureSourceSelected();
+            if (selected && selected !== before) {
+                loadTransferCatalog(true);
+            } else if (!selected) {
+                setTransferCatalogHint({ key: 'transfer.needSource' });
+                renderCatalogState('empty', t('transfer.needSource'), false);
+            }
+        }
+    });
     populateTransferProfileSelects();
 
     $('transferQueue').addEventListener('click', e => {
@@ -456,6 +540,7 @@ export function initTransfer() {
             }
         }
         transferSource = next;
+        storeSource(transferSource);
         transferCatalog = [];
         transferCatalogTotal = 0;
         transferCatalogPage = 0;
@@ -465,6 +550,7 @@ export function initTransfer() {
             loadTransferCatalog(true);
         } else {
             setTransferCatalogHint({ key: 'transfer.needSource' });
+            renderCatalogState('empty', t('transfer.needSource'), false);
         }
     });
 
@@ -510,6 +596,11 @@ export function initTransfer() {
         };
     }
 
+    $('transferCatalog').addEventListener('click', e => {
+        if (e.target.closest('button[data-role="catalogRetry"]')) {
+            loadTransferCatalog(true);
+        }
+    });
     $('transferCatalog').addEventListener('change', e => {
         const cb = e.target.closest('input[data-role="catalogPick"]');
         if (!cb) return;
@@ -560,17 +651,40 @@ export function initTransfer() {
 }
 
 export function activateTransferTab() {
+    transferTabActive = true;
     populateTransferProfileSelects();
     renderTransferQueue();
-    renderTransferCatalog();
+    const selected = ensureSourceSelected();
+    if (!selected) {
+        setTransferCatalogHint({ key: 'transfer.needSource' });
+        renderCatalogState('empty', t('transfer.needSource'), false);
+    } else if (!transferCatalog.length && !transferCatalogLoading) {
+        loadTransferCatalog(true);
+    } else {
+        renderTransferCatalog();
+    }
     if (transferItems.some(x => x.preview)) scheduleCompare(transferView, 0);
 }
 
 export function refreshTransferI18n() {
     renderTransferQueue();
-    renderTransferCatalog();
     refreshTransferCatalogHint();
     populateTransferProfileSelects();
+    if (!transferCatalog.length) {
+        if (transferCatalogHint && transferCatalogHint.key === 'transfer.needSource') {
+            renderCatalogState('empty', t('transfer.needSource'), false);
+        } else if (transferCatalogHint && transferCatalogHint.key === 'transfer.notFound') {
+            renderCatalogState('empty', t('transfer.notFound'), true);
+        } else if (transferCatalogLoading) {
+            renderCatalogState('loading', t('transfer.loading'), false);
+        } else if (transferCatalogHint && transferCatalogHint.text !== undefined) {
+            renderCatalogState('error', transferCatalogHint.text, true);
+        } else {
+            renderTransferCatalog();
+        }
+    } else {
+        renderTransferCatalog();
+    }
     refreshViewCompareInfo(transferView);
     refreshViewStatus(transferView);
 }

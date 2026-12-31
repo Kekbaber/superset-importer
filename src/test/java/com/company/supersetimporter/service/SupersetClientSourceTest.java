@@ -66,6 +66,41 @@ class SupersetClientSourceTest {
     }
 
     @Test
+    void listDashboardsAcceptsAlternateFieldNames() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/dashboard/", exchange -> {
+            String body = """
+                    {"total":1,"items":[
+                      {"dashboard_id":"15","dashboard_uuid":"u-9","title":"Alt board",
+                       "published":true,"changed_on_utc":"2026-02-03T10:00:00"}
+                    ]}
+                    """;
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try {
+            SupersetClient client = new SupersetClient(java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(2));
+            Map<String, Object> res = client.listDashboards(baseUrl(server), "token", "", 1, 10);
+
+            assertEquals(1L, res.get("total"));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) res.get("items");
+            assertEquals(1, items.size());
+            assertEquals(15L, items.get(0).get("id"));
+            assertEquals("u-9", items.get(0).get("uuid"));
+            assertEquals("Alt board", items.get(0).get("title"));
+            assertEquals("published", items.get(0).get("status"));
+            assertEquals("2026-02-03T10:00:00", items.get(0).get("changedOn"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void exportDashboardZipReturnsBytesAndRejectsNonZip() throws Exception {
         AtomicReference<String> receivedPath = new AtomicReference<>();
         AtomicReference<String> receivedAuth = new AtomicReference<>();
