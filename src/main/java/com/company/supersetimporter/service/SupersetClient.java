@@ -521,7 +521,8 @@ public class SupersetClient {
      * into a readable exception instead of being stored as an archive).
      */
     public byte[] exportDashboardZip(String baseUrl, String token, long dashboardId) throws Exception {
-        String q = "!(id:" + dashboardId + ")";
+        // /api/v1/dashboard/export/ expects a RISON array of integer ids: !(42) -> [42].
+        String q = "!(" + dashboardId + ")";
         String path = "/api/v1/dashboard/export/?q="
                 + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
         HttpResponse<byte[]> resp = sendBytes(

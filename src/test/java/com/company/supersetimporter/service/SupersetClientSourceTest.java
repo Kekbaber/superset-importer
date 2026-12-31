@@ -103,7 +103,8 @@ class SupersetClientSourceTest {
             assertEquals(zipBytes.length, got.length);
             assertEquals("Bearer tok", receivedAuth.get());
             String q = java.net.URLDecoder.decode(receivedPath.get(), StandardCharsets.UTF_8);
-            assertTrue(q.contains("!(id:42)"), q);
+            assertTrue(q.contains("q=!(42)"), q);
+            org.junit.jupiter.api.Assertions.assertFalse(q.contains("!(id:42)"), q);
 
             assertThrows(RuntimeException.class,
                     () -> client.exportDashboardZip(baseUrl(server), "tok", 43));
