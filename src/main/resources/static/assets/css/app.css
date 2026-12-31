@@ -1,0 +1,619 @@
+/* Application shell, layouts and page-specific sections. */
+
+/* ---------- Header ---------- */
+.app-header {
+    position: sticky;
+    top: 0;
+    z-index: 500;
+    height: var(--header-height);
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+}
+
+.app-header__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    height: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 24px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.brand__mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    flex: 0 0 auto;
+}
+
+.brand__mark .icon {
+    width: 18px;
+    height: 18px;
+    stroke-width: 2.1;
+}
+
+.brand__text {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.brand h1 {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+}
+
+.ver {
+    padding: 1px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--panel-alt);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.ver:empty {
+    display: none;
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* ---------- Main layout ---------- */
+.app-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 20px 24px 48px;
+}
+
+.tab-panel,
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.stack:empty {
+    display: none;
+}
+
+.hint-error {
+    color: var(--err);
+}
+
+/* ---------- Profile bar ---------- */
+.profile-card {
+    padding: var(--space-4) var(--space-5);
+}
+
+.profile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.profile-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.profile-identity > label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.profile-identity select {
+    min-width: 210px;
+    font-weight: 500;
+}
+
+.profile-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.profile-summary {
+    margin-top: 8px;
+    font-size: var(--text-sm);
+    color: var(--muted);
+    word-break: break-word;
+}
+
+.profile-summary.dirty {
+    color: var(--warn-text);
+}
+
+.profile-details {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+}
+
+.form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: 12px 16px;
+}
+
+#profileHint {
+    margin-top: 14px;
+    min-height: 18px;
+}
+
+.form-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.form-actions__danger {
+    display: flex;
+    align-items: center;
+}
+
+.form-actions__danger .btn-label {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.form-actions__buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* ---------- Import tab ---------- */
+.drop-card {
+    border-top: 3px solid var(--accent);
+}
+
+.drop-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.drop-card__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--text-md);
+    font-weight: 600;
+}
+
+.drop-card__title .icon {
+    color: var(--muted);
+}
+
+.dropzone-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+#analyzeHint {
+    margin-top: 8px;
+    min-height: 0;
+}
+
+#importTab .archive-card + .archive-card {
+    margin-top: 0;
+}
+
+.action-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: var(--space-3) var(--space-4);
+}
+
+.action-bar .btn-primary {
+    min-width: 148px;
+}
+
+.status-line {
+    flex: 1;
+    min-width: 180px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* ---------- Transfer tab ---------- */
+.transfer-profiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    align-items: end;
+}
+
+.transfer-profiles .field-hint {
+    grid-column: 1 / -1;
+    margin-top: -4px;
+}
+
+.transfer-columns {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.catalog-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 140px;
+    padding: 20px 16px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-md);
+    background: var(--panel-alt);
+    color: var(--muted);
+    font-size: var(--text-base);
+    text-align: center;
+}
+
+.catalog-state--error {
+    border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+    color: var(--err);
+}
+
+.catalog-state__text {
+    max-width: 560px;
+    line-height: 1.5;
+}
+
+.catalog-card .cat-list {
+    max-height: 520px;
+}
+
+.transfer-columns .card {
+    min-width: 0;
+}
+
+.catalog-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.catalog-toolbar .search-field {
+    min-width: 200px;
+}
+
+.catalog-bulk {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.more-row {
+    display: flex;
+    justify-content: center;
+    margin-top: 10px;
+}
+
+.queue-tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.collapse-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.queue-card .legend {
+    margin-top: 0;
+}
+
+.transfer-queue-empty {
+    padding: 18px 12px;
+    text-align: center;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-md);
+    background: var(--panel-alt);
+}
+
+/* ---------- History tab ---------- */
+.table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+table.hist {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+}
+
+table.hist th,
+table.hist td {
+    padding: 9px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+
+table.hist th {
+    background: var(--panel-alt);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+table.hist tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+table.hist tbody tr:hover td {
+    background: color-mix(in srgb, var(--hover) 45%, transparent);
+}
+
+table.hist td {
+    white-space: nowrap;
+}
+
+table.hist td.cell-wrap {
+    white-space: normal;
+    max-width: 280px;
+    word-break: break-word;
+}
+
+table.hist .hist-actions {
+    text-align: right;
+    width: 1%;
+}
+
+.history-empty td {
+    padding: 26px 12px;
+    text-align: center;
+    color: var(--muted);
+    white-space: normal;
+}
+
+.history-empty:hover td {
+    background: transparent !important;
+}
+
+/* ---------- Log panel ---------- */
+#logCard {
+    padding: var(--space-4) var(--space-5);
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 760px) {
+    .app-header__inner {
+        padding: 0 16px;
+    }
+
+    .app-main {
+        padding: 16px 16px 36px;
+    }
+
+    .card {
+        padding: var(--space-4);
+    }
+
+    .profile-card {
+        padding: var(--space-4);
+    }
+
+    .form-grid,
+    .transfer-profiles {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .brand h1 {
+        font-size: 14px;
+    }
+
+    .header-actions {
+        gap: 4px;
+    }
+
+    .header-actions .btn .btn-label {
+        display: none;
+    }
+
+    .header-actions .btn {
+        width: 34px;
+        padding: 0;
+    }
+
+    .profile-identity select {
+        min-width: 160px;
+        flex: 1;
+    }
+
+    .form-actions {
+        align-items: stretch;
+    }
+
+    .form-actions__buttons {
+        justify-content: flex-end;
+    }
+
+    .arc-head {
+        flex-wrap: wrap;
+    }
+
+    .db-map-row select {
+        max-width: none;
+        flex: 1;
+        min-width: 180px;
+    }
+
+    /* Stacked history rows */
+    .table-wrap {
+        border: 0;
+        overflow: visible;
+    }
+
+    table.hist,
+    table.hist tbody,
+    table.hist tr,
+    table.hist td {
+        display: block;
+        width: 100%;
+    }
+
+    table.hist thead {
+        display: none;
+    }
+
+    table.hist tr {
+        margin-bottom: 10px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--panel);
+    }
+
+    table.hist td {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 5px 0;
+        border: 0;
+        text-align: right;
+        white-space: normal;
+        max-width: none;
+    }
+
+    table.hist td::before {
+        content: attr(data-label);
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: var(--text-xs);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        text-align: left;
+    }
+
+    table.hist td.hist-actions {
+        justify-content: flex-end;
+        width: 100%;
+        padding-top: 8px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border);
+    }
+
+    table.hist td.hist-actions::before {
+        display: none;
+    }
+
+    table.hist tbody tr:hover td {
+        background: transparent;
+    }
+
+    table.hist .history-empty {
+        display: block;
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    table.hist .history-empty td {
+        display: block;
+        text-align: center;
+        padding: 22px 12px;
+        border: 1px dashed var(--border);
+        border-radius: var(--radius-md);
+    }
+
+    table.hist .history-empty td::before {
+        display: none;
+    }
+}
+
+@media (max-width: 520px) {
+    .brand .ver {
+        display: none;
+    }
+
+    .brand h1 {
+        max-width: 130px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .dropzone {
+        padding: 20px 12px;
+    }
+
+    .catalog-toolbar .search-field {
+        min-width: 100%;
+        order: 3;
+    }
+
+    .log-actions .btn-label {
+        display: none;
+    }
+
+    .log-actions .btn {
+        padding: 0 8px;
+    }
+}

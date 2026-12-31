@@ -423,40 +423,93 @@ public class SupersetClient {
                 + java.net.URLEncoder.encode(q.toString(), StandardCharsets.UTF_8);
         JsonNode root = getJson(baseUrl, token, path, false);
         List<Map<String, Object>> items = new ArrayList<>();
-        JsonNode list = root == null ? null : root.path("result");
-        if (list != null && list.isArray()) {
+        JsonNode list = firstArrayField(root, "result", "items", "dashboards", "data");
+        if (list != null) {
             for (JsonNode db : list) {
-                if (db == null || !db.hasNonNull("id")) {
+                Long id = firstLongField(db, "id", "dashboard_id");
+                if (id == null) {
                     continue;
                 }
                 Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", db.get("id").asLong());
-                item.put("uuid", db.hasNonNull("uuid") ? db.get("uuid").asText() : "");
-                item.put("title", db.hasNonNull("dashboard_title")
-                        ? db.get("dashboard_title").asText() : "");
+                item.put("id", id);
+                String uuid = firstTextField(db, "uuid", "dashboard_uuid");
+                item.put("uuid", uuid);
+                String title = firstTextField(db, "dashboard_title", "title", "name");
+                item.put("title", title);
                 String status = jsonText(db, "status");
-                if (status.isEmpty()) {
-                    status = db.hasNonNull("published")
-                            ? (db.get("published").asBoolean() ? "published" : "draft") : "";
+                if (status.isEmpty() && db != null && db.hasNonNull("published")) {
+                    status = db.get("published").asBoolean() ? "published" : "draft";
                 }
                 item.put("status", status);
-                String changedOn = jsonText(db, "changed_on");
-                if (changedOn.isEmpty()) {
-                    changedOn = jsonText(db, "changed_on_delta_humanized");
-                }
+                String changedOn = firstTextField(db, "changed_on", "changed_on_utc",
+                        "changed_on_delta_humanized");
                 item.put("changedOn", changedOn);
-                item.put("tags", jsonNameList(db.get("tags"), "name"));
-                item.put("owners", jsonOwnerList(db.get("owners")));
+                item.put("tags", jsonNameList(db == null ? null : db.get("tags"), "name"));
+                item.put("owners", jsonOwnerList(db == null ? null : db.get("owners")));
                 items.add(item);
             }
         }
-        long total = root != null && root.hasNonNull("count") ? root.get("count").asLong() : items.size();
+        long total = items.size();
+        if (root != null && root.hasNonNull("count")) {
+            total = root.get("count").asLong();
+        } else if (root != null && root.hasNonNull("total")) {
+            total = root.get("total").asLong();
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", items);
         result.put("total", total);
         result.put("page", p);
         result.put("pageSize", size);
         return result;
+    }
+
+    private static JsonNode firstArrayField(JsonNode root, String... fields) {
+        if (root == null || !root.isObject()) {
+            return null;
+        }
+        for (String field : fields) {
+            JsonNode value = root.get(field);
+            if (value != null && value.isArray()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static Long firstLongField(JsonNode node, String... fields) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        for (String field : fields) {
+            if (!node.hasNonNull(field)) {
+                continue;
+            }
+            JsonNode value = node.get(field);
+            if (value.isNumber()) {
+                return value.asLong();
+            }
+            if (value.isTextual()) {
+                try {
+                    return Long.parseLong(value.asText().trim());
+                } catch (NumberFormatException ignored) {
+                    // try next field
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String firstTextField(JsonNode node, String... fields) {
+        if (node == null || !node.isObject()) {
+            return "";
+        }
+        for (String field : fields) {
+            String value = jsonText(node, field);
+            if (!value.isEmpty()) {
+                return value;
+            }
+        }
+        return "";
     }
 
     private static String jsonText(JsonNode node, String field) {

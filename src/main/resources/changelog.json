@@ -25,6 +25,11 @@
         "type": "added",
         "text": "Вкладка «Передача»: выбор дашбордов из профиля-источника с поиском, очередь передачи с предпросмотром, сравнением и настройками как у загруженных архивов, и отправка в профиль-получатель",
         "text_en": "Transfer tab: pick dashboards from a source profile with search, a transfer queue with preview, comparison and settings just like uploaded archives, and send to a target profile"
+      },
+      {
+        "type": "changed",
+        "text": "Обновлённый интерфейс: единая дизайн-система, SVG-иконки, вкладка истории задач, адаптивная вёрстка, диалоги подтверждения и уведомления, доступность с клавиатуры",
+        "text_en": "Refreshed interface: unified design system, SVG icons, a dedicated job-history tab, responsive layout, confirmation dialogs and notifications, keyboard accessibility"
       }
     ]
   },
