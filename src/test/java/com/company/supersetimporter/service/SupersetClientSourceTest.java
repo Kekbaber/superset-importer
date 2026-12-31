@@ -107,6 +107,37 @@ class SupersetClientSourceTest {
     }
 
     @Test
+    void exportDashboardZipAbortsResponseLargerThanLimit() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/dashboard/export/", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/zip");
+            exchange.sendResponseHeaders(200, 0);
+            try {
+                exchange.getResponseBody().write(new byte[]{'P', 'K', 3, 4});
+                byte[] chunk = new byte[256];
+                for (int i = 0; i < 64; i++) {
+                    exchange.getResponseBody().write(chunk);
+                    exchange.getResponseBody().flush();
+                }
+            } catch (java.io.IOException ignored) {
+                // client cancelled the exchange at the size limit
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            SupersetClient client = new SupersetClient(
+                    java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(2), 1024);
+            RuntimeException ex = assertThrows(RuntimeException.class,
+                    () -> client.exportDashboardZip(baseUrl(server), "tok", 42));
+            assertTrue(ex.getMessage().contains("too large"), ex.getMessage());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void exportDashboardZipReturnsBytesAndRejectsNonZip() throws Exception {
         AtomicReference<String> receivedPath = new AtomicReference<>();
         AtomicReference<String> receivedAuth = new AtomicReference<>();

@@ -11,6 +11,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,6 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
 
 /**
  * Thin client for the Superset REST API.
@@ -36,6 +41,7 @@ public class SupersetClient {
 
     private final HttpClient http;
     private final Duration requestTimeout;
+    private final long maxExportBytes;
     private final Map<String, java.util.Optional<Long>> idCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     public SupersetClient() {
@@ -43,8 +49,13 @@ public class SupersetClient {
     }
 
     public SupersetClient(Duration connectTimeout, Duration requestTimeout) {
+        this(connectTimeout, requestTimeout, MAX_EXPORT_BYTES);
+    }
+
+    SupersetClient(Duration connectTimeout, Duration requestTimeout, long maxExportBytes) {
         CookieManager cookieManager = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         this.requestTimeout = requestTimeout;
+        this.maxExportBytes = maxExportBytes;
         this.http = HttpClient.newBuilder()
                 .cookieHandler(cookieManager)
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -69,16 +80,97 @@ public class SupersetClient {
         }
     }
 
-    private HttpResponse<byte[]> sendBytes(HttpRequest request) throws Exception {
+    private HttpResponse<byte[]> sendBytesLimited(HttpRequest request, long maxBytes) throws Exception {
         try {
-            return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (java.net.http.HttpTimeoutException e) {
-            throw new RuntimeException("Superset request timed out after "
-                    + requestTimeout.toSeconds() + " s: " + request.method() + " "
-                    + request.uri().getPath());
-        } catch (IOException e) {
-            throw new RuntimeException("Superset connection failed: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            return http.sendAsync(request, info -> new LimitedBodySubscriber(maxBytes)).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Superset request interrupted: "
+                    + request.method() + " " + request.uri().getPath());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof java.net.http.HttpTimeoutException) {
+                throw new RuntimeException("Superset request timed out after "
+                        + requestTimeout.toSeconds() + " s: " + request.method() + " "
+                        + request.uri().getPath());
+            }
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            String message = cause == null || cause.getMessage() == null
+                    ? (cause == null ? "unknown" : cause.getClass().getSimpleName())
+                    : cause.getMessage();
+            throw new RuntimeException("Superset connection failed: " + message);
+        }
+    }
+
+    private static final class ResponseTooLargeException extends RuntimeException {
+        ResponseTooLargeException(long limit) {
+            super("export failed: archive is too large (limit " + limit + " bytes)");
+        }
+    }
+
+    /** Collect a response body while cancelling the exchange as soon as the limit is exceeded. */
+    private static final class LimitedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+        private final long limit;
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+        private long total;
+        private boolean finished;
+
+        LimitedBodySubscriber(long limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> items) {
+            if (finished) {
+                return;
+            }
+            for (ByteBuffer buf : items) {
+                int n = buf.remaining();
+                if (n > limit - total) {
+                    finished = true;
+                    subscription.cancel();
+                    result.completeExceptionally(new ResponseTooLargeException(limit));
+                    return;
+                }
+                if (n == 0) {
+                    continue;
+                }
+                byte[] chunk = new byte[n];
+                buf.get(chunk);
+                out.write(chunk, 0, n);
+                total += n;
+            }
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            if (!finished) {
+                finished = true;
+                result.completeExceptionally(throwable);
+            }
+        }
+
+        @Override
+        public void onComplete() {
+            if (!finished) {
+                finished = true;
+                result.complete(out.toByteArray());
+            }
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
         }
     }
 
@@ -578,13 +670,14 @@ public class SupersetClient {
         String q = "!(" + dashboardId + ")";
         String path = "/api/v1/dashboard/export/?q="
                 + java.net.URLEncoder.encode(q, StandardCharsets.UTF_8);
-        HttpResponse<byte[]> resp = sendBytes(
+        HttpResponse<byte[]> resp = sendBytesLimited(
                 HttpRequest.newBuilder()
                         .uri(URI.create(base(baseUrl) + path))
                         .timeout(requestTimeout)
                         .header("Authorization", "Bearer " + token)
                         .GET()
-                        .build());
+                        .build(),
+                maxExportBytes);
         byte[] body = resp.body() == null ? new byte[0] : resp.body();
         if (resp.statusCode() != 200) {
             throw new RuntimeException("export failed (" + resp.statusCode() + "): "
@@ -594,9 +687,9 @@ public class SupersetClient {
             throw new RuntimeException("export failed: response is not a ZIP archive: "
                     + preview(new String(body, StandardCharsets.UTF_8)));
         }
-        if (body.length > MAX_EXPORT_BYTES) {
+        if (body.length > maxExportBytes) {
             throw new RuntimeException("export failed: archive is too large ("
-                    + body.length + " bytes, limit " + MAX_EXPORT_BYTES + ")");
+                    + body.length + " bytes, limit " + maxExportBytes + ")");
         }
         return body;
     }
